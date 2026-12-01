@@ -257,7 +257,7 @@ class Store:
         return r["reason"] if r else None
 
     def unblock_account(self, account: str) -> None:
-        self._x("DELETE FROM blocks WHERE account=?", (account,))
+        self._x("DELETE FROM blocks WHERE account=? OR account LIKE ?", (account, f"%:{account}"))
 
     def block_rows(self) -> list[dict]:
         return [dict(r) for r in self._x("SELECT * FROM blocks").fetchall()]

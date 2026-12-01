@@ -80,12 +80,13 @@ def test_blocked_skips_account_and_persists(env):
     r, store, provs, _ = env
     provs["flow"].outcomes = {"main": [Blocked("waf")]}
     res = r.run(job(store, kind="image"))
-    assert res.route == "flow:backup"
-    assert store.account_blocked("main") == "waf"
-    assert ("main", "p") not in provs["gemini_web"].calls
+    # a Flow WAF block is scoped to that profile (flow:main); Gemini web for the same account still works
+    assert res.route == "gemini_web:main"
+    assert store.account_blocked("flow:main") == "waf" and store.account_blocked("gemini_web:main") is None
     provs["flow"].calls.clear()
     r.run(job(store, kind="image", prompt="again"))
-    assert provs["flow"].calls == [("backup", "again")]
+    assert provs["flow"].calls == []  # flow:main stays skipped; next time Flow backup is not even needed
+    assert store.get_job(store.list_jobs(1)[0]["id"])["route"] == "gemini_web:main"
 
 
 def test_subscription_transient_retried_once(env):

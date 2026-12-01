@@ -64,6 +64,11 @@ def test_block_account_roundtrip(tmp_path):
     assert s.account_blocked("main") == "waf"
     s.unblock_account("main")
     assert s.account_blocked("main") is None
+    s.block_account("flow:main", "waf")
+    s.block_account("gemini_web:main", "x")
+    s.block_account("flow:backup", "y")
+    s.unblock_account("main")  # clears every provider-scoped block of that account
+    assert [b["account"] for b in s.block_rows()] == ["flow:backup"]
 
 
 def test_spend_month_and_meta(tmp_path):

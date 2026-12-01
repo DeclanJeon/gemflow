@@ -102,9 +102,9 @@ def test_cli_image_options_reach_request(tmp_path, monkeypatch):
 
 def test_cli_unblock_and_quota(tmp_path, monkeypatch):
     svc, _ = make(tmp_path)
-    svc.store.block_account("main", "waf")
+    svc.store.block_account("flow:main", "waf")
     monkeypatch.setattr(cli, "_service", lambda: svc)
     out = CliRunner().invoke(cli.main, ["quota", "--json"]).output
-    assert json.loads(out)["blocked_accounts"][0]["account"] == "main"
+    assert json.loads(out)["blocked_accounts"][0]["account"] == "flow:main"
     assert CliRunner().invoke(cli.main, ["unblock", "main"]).exit_code == 0
-    assert svc.store.account_blocked("main") is None
+    assert svc.store.account_blocked("flow:main") is None

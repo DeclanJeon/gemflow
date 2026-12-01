@@ -124,7 +124,7 @@ class Router:
                     return self._fail(job_id, None, "blocked",
                                       "모든 계정이 차단됨 — 확인 후 `gemflow unblock <계정>`: " + "; ".join(notes))
                 return self._metered_gate(job_id, req, route, prov, approver, notes)
-            if reason := self.store.account_blocked(route.account):
+            if reason := self.store.account_blocked(route.key):
                 self.store.add_attempt(job_id, route.key, "skipped", f"계정 차단: {reason}")
                 blocked_seen = True
                 notes.append(f"{route.key}: 계정 차단")
@@ -150,7 +150,8 @@ class Router:
                 case Unsupported():
                     notes.append(f"{route.key}: {out.reason}")
                 case Blocked():
-                    self.store.block_account(route.account or route.key, out.reason)
+                    # Scoped to the surface that was flagged (Flow reCAPTCHA scoring is per browser profile).
+                    self.store.block_account(route.key, out.reason)
                     blocked_seen = True
                     usable -= 1
                     notes.append(f"{route.key}: 차단됨 — `gemflow unblock {route.account}`로 해제")

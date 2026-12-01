@@ -134,8 +134,8 @@ def test_m5_nano_banana_default_price_is_2_1_not_3_1():
 # M6 ---------------------------------------------------------------------------
 def test_m6_all_accounts_blocked_exit10_no_api(env):
     r, store, provs, _ = env
-    store.block_account("main", "waf")
-    store.block_account("backup", "waf")
+    store.block_account("gemini_web:main", "waf")
+    store.block_account("gemini_web:backup", "waf")
     res = r.run(job(store))
     assert res.exit_code == 10 and res.status == "failed" and provs["aistudio"].calls == []
     assert store.get_job(res.job_id)["status"] == "failed"
@@ -143,7 +143,7 @@ def test_m6_all_accounts_blocked_exit10_no_api(env):
 
 def test_m6_blocked_plus_quota_still_offers_api(env):
     r, store, provs, _ = env
-    store.block_account("main", "waf")
+    store.block_account("gemini_web:main", "waf")
     provs["gemini_web"].outcomes = {"backup": [QuotaExhausted()]}
     assert r.run(job(store)).status == "needs_approval"
 
