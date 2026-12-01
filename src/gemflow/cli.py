@@ -1,0 +1,327 @@
+"""gemflow CLI."""
+
+from __future__ import annotations
+
+import json
+import sys
+
+import click
+
+from gemflow.domain import GenRequest
+from gemflow.router import JobResult
+
+
+def _service():
+    from gemflow.service import Service
+
+    return Service.default()
+
+
+def _tty_approver(info: dict) -> bool:
+    click.echo(f"\n구독 한도 소진: {info['reason']}", err=True)
+    click.echo(f"AI Studio {info['model']}로 생성 — 예상 {info['estimate_label']} ({info['estimate_note']})", err=True)
+    return click.confirm("진행할까요?", default=False, err=True)
+
+
+def _emit(res: JobResult, as_json: bool) -> None:
+    if as_json:
+        click.echo(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
+    else:
+        click.echo(f"[{res.status}] job {res.job_id[:8]}" + (f" via {res.route}" if res.route else ""))
+        for f in res.files:
+            click.echo(f"  {f}")
+        if res.text:
+            click.echo("\n" + res.text.strip()[:2000])
+        if res.approval:
+            a = res.approval
+            click.echo(f"\n승인 필요: {a['model']} 예상 {a['estimate_label']} — {a['reason']}")
+            click.echo(f"진행하려면: gemflow approve {a['approval_id']}  (만료 {a['expires_at']})")
+        if res.detail:
+            click.echo(f"  {res.detail}", err=True)
+    sys.exit(res.exit_code)
+
+
+def _run(req: GenRequest, via, account, as_json) -> None:
+    try:
+        req.validate()
+    except ValueError as e:
+        raise click.UsageError(str(e)) from None
+    svc = _service()
+    approver = _tty_approver if (sys.stdin.isatty() and not as_json) else None
+    _emit(svc.submit(req, via=via, account=account, approver=approver), as_json)
+
+
+_common = [
+    click.option("--via", type=click.Choice(["gemini_web", "flow", "api"]), default=None,
+                 help="경로 고정 (api여도 승인은 받음)"),
+    click.option("--account", default=None, help="계정 고정 (main|backup)"),
+    click.option("--json", "as_json", is_flag=True, help="JSON 출력, 승인 질문 없음"),
+]
+
+
+def common(f):
+    for opt in reversed(_common):
+        f = opt(f)
+    return f
+
+
+@click.group()
+@click.version_option(package_name="gemflow")
+def main() -> None:
+    """Gemini 구독 한도로 음악·이미지·영상을 만들고, 소진 시 승인 후 AI Studio API로 대체."""
+
+
+@main.command()
+@click.argument("prompt")
+@click.option("--clip", is_flag=True, help="30초 클립 (API: lyria-3-clip-preview)")
+@click.option("--image", "refs", multiple=True, type=click.Path(exists=True, dir_okay=False))
+@common
+def music(prompt, clip, refs, via, account, as_json):
+    """음악 생성."""
+    if via == "flow":
+        raise click.UsageError("Flow는 음악을 만들지 않음")
+    _run(GenRequest(kind="music", prompt=prompt, clip=clip, refs=tuple(refs)), via, account, as_json)
+
+
+@main.command()
+@click.argument("prompt")
+@click.option("--ref", "refs", multiple=True, type=click.Path(exists=True, dir_okay=False))
+@click.option("--aspect", default=None)
+@click.option("-n", "--count", default=1, type=click.IntRange(1, 4))
+@click.option("--pro", is_flag=True, help="Nano Banana Pro")
+@common
+def image(prompt, refs, aspect, count, pro, via, account, as_json):
+    """이미지 생성."""
+    _run(GenRequest(kind="image", prompt=prompt, refs=tuple(refs), aspect=aspect, count=count, pro=pro),
+         via, account, as_json)
+
+
+@main.command()
+@click.argument("prompt")
+@click.option("--initial-frame", "frame", type=click.Path(exists=True, dir_okay=False), default=None)
+@click.option("--aspect", type=click.Choice(["9:16", "16:9"]), default=None)
+@click.option("--duration", type=click.IntRange(3, 15), default=None)
+@common
+def video(prompt, frame, aspect, duration, via, account, as_json):
+    """영상 생성."""
+    refs = (frame,) if frame else ()
+    _run(GenRequest(kind="video", prompt=prompt, refs=refs, aspect=aspect, duration=duration), via, account, as_json)
+
+
+@main.command()
+@click.argument("approval_id")
+@click.option("--json", "as_json", is_flag=True)
+def approve(approval_id, as_json):
+    """승인 대기 중인 API 생성을 실행 (1회)."""
+    _emit(_service().approve(approval_id, "cli-approve"), as_json)
+
+
+@main.command()
+@click.argument("job_id")
+@click.option("--json", "as_json", is_flag=True)
+def retry(job_id, as_json):
+    """보류/실패 작업을 구독 경로부터 다시 시도."""
+    approver = _tty_approver if (sys.stdin.isatty() and not as_json) else None
+    _emit(_service().retry(job_id, approver), as_json)
+
+
+@main.command()
+@click.argument("job_id")
+@click.option("--json", "as_json", is_flag=True)
+def show(job_id, as_json):
+    """작업 상세."""
+    res = _service().job(job_id)
+    if as_json:
+        click.echo(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
+    else:
+        _emit(res, False)
+
+
+@main.command()
+@click.option("-n", "--limit", default=20)
+def jobs(limit):
+    """최근 작업 목록."""
+    for j in _service().jobs(limit):
+        click.echo(f"{j['id'][:8]}  {j['created_at'][:19]}  {j['kind']:<5}  {j['status']:<14} {j['route'] or '-'}")
+
+
+@main.command()
+@click.option("--json", "as_json", is_flag=True)
+def quota(as_json):
+    """한도 소진 경로와 차단된 계정."""
+    q = _service().quota()
+    if as_json:
+        click.echo(json.dumps(q, ensure_ascii=False, indent=2))
+        return
+    for r in q["exhausted_routes"]:
+        click.echo(f"소진  {r['route']:<22} 회복 예상 {r['until'][:16]}  {r['detail'] or ''}")
+    for b in q["blocked_accounts"]:
+        click.echo(f"차단  {b['account']:<22} {b['reason']}  (해제: gemflow unblock {b['account']})")
+    if not q["exhausted_routes"] and not q["blocked_accounts"]:
+        click.echo("모든 경로 사용 가능")
+
+
+@main.command()
+@click.option("--json", "as_json", is_flag=True)
+def spend(as_json):
+    """이번 달 API 지출."""
+    s = _service().spend()
+    if as_json:
+        click.echo(json.dumps(s, ensure_ascii=False, indent=2))
+        return
+    click.echo(f"이번 달 합계: ${s['month_total_usd']:.2f}")
+    for r in s["recent"]:
+        click.echo(f"  {r['at'][:16]} {r['model']:<24} ${r['usd']:.3f} ({r['status']})")
+
+
+@main.command()
+@click.argument("account")
+def unblock(account):
+    """차단 표시 해제 (사람이 확인한 뒤에만)."""
+    _service().unblock(account)
+    click.echo(f"{account} 차단 해제")
+
+
+@main.group()
+def auth():
+    """Gemini 웹 로그인 관리."""
+
+
+@auth.command("import")
+@click.option("--account", required=True)
+@click.option("--gflow-profile", default=None, help="기본: 같은 이름의 gflow 프로필")
+@click.option("--force", is_flag=True)
+def auth_import(account, gflow_profile, force):
+    """로그인된 gflow 프로필을 Gemini 웹 프로필로 복사."""
+    from gemflow.config import Settings
+    from gemflow.providers.gemini_web import auth as wauth
+
+    src = gflow_profile or Settings.load().gflow_profile(account)
+    click.echo(f"복사 완료: {wauth.import_from_gflow(account, src, force=force)}")
+
+
+@auth.command("login")
+@click.option("--account", required=True)
+def auth_login(account):
+    """Chrome 창을 열어 직접 로그인."""
+    from gemflow.providers.gemini_web import auth as wauth
+
+    ok = wauth.login(account)
+    click.echo("로그인 확인됨" if ok else "로그인 감지 실패")
+    sys.exit(0 if ok else 3)
+
+
+@auth.command("status")
+@click.option("--account", default=None)
+def auth_status(account):
+    """로그인 상태·이메일·플랜 (Chrome 창이 잠깐 열림)."""
+    from gemflow.config import Settings
+    from gemflow.providers.gemini_web import auth as wauth
+
+    for acct in [account] if account else Settings.load().accounts:
+        click.echo(json.dumps(wauth.status(acct), ensure_ascii=False))
+
+
+@main.command()
+def mcp():
+    """stdio MCP 서버."""
+    from gemflow.mcp_server import run
+
+    run()
+
+
+def _updater():
+    from gemflow import paths
+    from gemflow.config import Settings
+    from gemflow.store import Store
+    from gemflow.updater import Updater
+
+    return Updater(Settings.load(), Store(paths.db_path()))
+
+
+@main.group()
+def updater():
+    """gflow 자동 업데이트 (GitHub 릴리스 → 점검 → 실패 시 되돌림)."""
+
+
+@updater.command("run")
+def updater_run():
+    """지금 한 번 확인·업데이트."""
+    r = _updater().run()
+    click.echo(json.dumps(r, ensure_ascii=False))
+    sys.exit(1 if r["result"] in ("rolled-back", "rollback-failed", "install-failed", "gflow-missing") else 0)
+
+
+@updater.command("status")
+def updater_status():
+    click.echo(json.dumps(_updater().status(), ensure_ascii=False, indent=2))
+
+
+@updater.command("rollback")
+def updater_rollback():
+    """직전 gflow 버전으로 되돌리고 현재 버전을 차단."""
+    click.echo(json.dumps(_updater().rollback(), ensure_ascii=False))
+
+
+@updater.command("unblock")
+@click.argument("version")
+def updater_unblock(version):
+    _updater().unblock(version)
+    click.echo(f"{version} 차단 해제")
+
+
+@updater.command("install")
+def updater_install():
+    """30분마다 도는 systemd 사용자 타이머 설치."""
+    from gemflow import systemd
+
+    click.echo(f"설치: {systemd.install()}")
+
+
+@updater.command("uninstall")
+def updater_uninstall():
+    from gemflow import systemd
+
+    systemd.uninstall()
+    click.echo("타이머 제거")
+
+
+@main.command()
+@click.option("--live", is_flag=True, help="Gemini 웹을 실제로 열어 로그인·플랜 확인 (생성 없음)")
+def doctor(live):
+    """설치·설정 점검 (한도·비용 사용 없음)."""
+    import shutil as _sh
+
+    from gemflow import paths
+    from gemflow.config import Settings
+    from gemflow.providers.aistudio import load_api_key
+    from gemflow.providers.gemini_web.browser import profile_dir
+
+    s = Settings.load()
+    ok = True
+
+    def line(good, msg):
+        nonlocal ok
+        ok = ok and good
+        click.echo(("OK   " if good else "FAIL ") + msg)
+
+    line(bool(_sh.which(s.gflow_bin)), f"gflow 실행 파일: {_sh.which(s.gflow_bin)}")
+    line(bool(_sh.which("google-chrome") or _sh.which("google-chrome-stable")), "시스템 Chrome")
+    for acct in s.accounts:
+        line((profile_dir(acct) / "Default").exists(), f"Gemini 웹 프로필 {acct}: {profile_dir(acct)}")
+    click.echo(("OK   " if load_api_key() else "INFO ") + "GEMINI_API_KEY " + ("있음" if load_api_key() else
+               "없음 — 구독 소진 시 API 대체 불가 (~/.config/gemflow/.env)"))
+    click.echo(f"INFO 출력 폴더: {s.output_dir}")
+    click.echo(f"INFO DB: {paths.db_path()}")
+    click.echo("INFO gflow: " + json.dumps(_updater().status(), ensure_ascii=False))
+    if live:
+        from gemflow.providers.gemini_web import auth as wauth
+
+        for acct in s.accounts:
+            st = wauth.status(acct)
+            line(st["logged_in"], f"Gemini 웹 {acct}: {st}")
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()

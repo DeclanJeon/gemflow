@@ -1,0 +1,14 @@
+{
+  "status": "fail",
+  "error": {
+    "type": "https://gflow-cli.dev/errors/rate-limit",
+    "title": "rate-limit",
+    "detail": "rate-limit detail",
+    "charged": "no",
+    "next_action": "wait",
+    "retryable": false,
+    "class": "RateLimitError",
+    "exit_code": 40,
+    "exit_code_legacy": 4
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "status": "fail",
+  "error": {
+    "type": "https://gflow-cli.dev/errors/waf-rejection",
+    "title": "waf-rejection",
+    "detail": "waf-rejection detail",
+    "charged": "no",
+    "next_action": "wait",
+    "retryable": false,
+    "class": "WafRejectionError",
+    "exit_code": 10,
+    "exit_code_legacy": 10
+  }
+}

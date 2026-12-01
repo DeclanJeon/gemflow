@@ -1,0 +1,39 @@
+import asyncio
+import json
+
+from gemflow import mcp_server
+from gemflow.domain import QuotaExhausted
+from tests.test_service import make
+
+
+def call(name, args):
+    res = asyncio.run(mcp_server.server.call_tool(name, args))
+    text = res.content[0].text
+    return json.loads(text)
+
+
+def test_tools_listed():
+    names = {t.name for t in asyncio.run(mcp_server.server.list_tools())}
+    assert {"gemflow_music", "gemflow_image", "gemflow_video", "gemflow_approve", "gemflow_job",
+            "gemflow_retry", "gemflow_quota", "gemflow_spend"} <= names
+    approve = next(t for t in asyncio.run(mcp_server.server.list_tools()) if t.name == "gemflow_approve")
+    assert "동의" in approve.description
+
+
+def test_music_needs_approval_then_approve(tmp_path, monkeypatch):
+    svc, provs = make(tmp_path)
+    provs["gemini_web"].outcomes = {"*": [QuotaExhausted(), QuotaExhausted()]}
+    monkeypatch.setattr(mcp_server, "_svc", svc)
+    r = call("gemflow_music", {"prompt": "lofi"})
+    assert r["status"] == "needs_approval" and provs["aistudio"].calls == []
+    assert "사용자" in r["instruction"]
+    ok = call("gemflow_approve", {"approval_id": r["approval"]["approval_id"]})
+    assert ok["status"] == "succeeded"
+    assert svc.store.get_approval(r["approval"]["approval_id"])["method"] == "mcp"
+
+
+def test_image_success(tmp_path, monkeypatch):
+    svc, provs = make(tmp_path)
+    monkeypatch.setattr(mcp_server, "_svc", svc)
+    r = call("gemflow_image", {"prompt": "cat", "count": 2, "via": "flow"})
+    assert r["status"] == "succeeded" and r["files"]

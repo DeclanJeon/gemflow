@@ -1,0 +1,25 @@
+{
+  "status": "ok",
+  "command": "image t2i",
+  "project_id": "p",
+  "model": "NARWHAL",
+  "count": 1,
+  "images": [
+    {
+      "media_name": "m1",
+      "local_path": "__OUT__/m1.png",
+      "dimensions": {
+        "width": 1,
+        "height": 1
+      }
+    }
+  ],
+  "route": "direct",
+  "visibility": "headless",
+  "retried": false,
+  "warnings": [
+    {
+      "type": "aspect_mismatch"
+    }
+  ]
+}

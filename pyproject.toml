@@ -1,0 +1,30 @@
+[project]
+name = "gemflow"
+version = "0.1.0"
+description = "Use Gemini subscription quota (Gemini web + Google Flow via gflow) for music/image/video, falling back to AI Studio API with per-request approval."
+requires-python = ">=3.12"
+dependencies = [
+  "click>=8.1",
+  "httpx>=0.27",
+  "playwright>=1.50",
+  "google-genai>=3.0",
+  "mcp>=1.10",
+]
+
+[project.scripts]
+gemflow = "gemflow.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gemflow"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["live: real browser/quota (manual)", "billed: real paid API (manual)"]
+addopts = "-m 'not live and not billed'"

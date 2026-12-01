@@ -1,0 +1,14 @@
+{
+  "status": "fail",
+  "error": {
+    "type": "https://gflow-cli.dev/errors/ui-selector-drift",
+    "title": "ui-selector-drift",
+    "detail": "ui-selector-drift detail",
+    "charged": "no",
+    "next_action": "wait",
+    "retryable": false,
+    "class": "UiSelectorDriftError",
+    "exit_code": 23,
+    "exit_code_legacy": 23
+  }
+}
