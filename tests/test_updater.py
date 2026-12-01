@@ -66,6 +66,7 @@ def mk(tmp_path, http=None, gflow=None):
     store = Store(tmp_path / "db")
     notes = []
     u = Updater(Settings(), store, http=http or FakeHttp(), runner=gflow or FakeGflow(), notify=notes.append)
+    u.gflow_lock_dir = tmp_path / "no-locks"
     return u, store, notes
 
 
