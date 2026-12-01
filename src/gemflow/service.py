@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import threading
-from datetime import datetime, timedelta
 
 from gemflow import paths
 from gemflow.config import Settings
@@ -12,15 +11,13 @@ from gemflow.domain import GenRequest
 from gemflow.router import EXIT, Approver, JobResult, Router, _approval_info
 from gemflow.store import Store
 
-STALE_RUNNING = timedelta(hours=2)
-
-
 class Service:
     def __init__(self, settings: Settings, store: Store, router: Router) -> None:
         self.settings = settings
         self.store = store
         self.router = router
         self._threads: dict[str, threading.Thread] = {}
+        self._submit_lock = threading.RLock()
 
     @classmethod
     def default(cls) -> Service:
@@ -45,32 +42,38 @@ class Service:
             if a is None or a["used_at"] or self.store.approval_expired(a):
                 self.store.set_job(jid, status="held", detail="승인 만료")
                 return None
-        if job["status"] in ("running", "queued") and jid not in self._threads:
-            updated = datetime.fromisoformat(job["updated_at"])
-            if self.store.clock() - updated > STALE_RUNNING:
-                self.store.set_job(jid, status="failed", detail="중단된 작업 (프로세스 종료)", exit_code=1)
-                return None
+        if job["status"] in ("running", "queued") and jid not in self._threads and self.store.fail_stale():
+            return self.store.find_active(req.digest())
         return jid
+
+    def _create(self, req: GenRequest, via: str | None, account: str | None) -> tuple[str, bool]:
+        with self._submit_lock:
+            if jid := self._active(req):
+                return jid, False
+            return self.store.create_job_unless_active(req, via, account)
 
     def submit(self, req: GenRequest, via: str | None = None, account: str | None = None,
                approver: Approver | None = None) -> JobResult:
-        if jid := self._active(req):
+        jid, created = self._create(req, via, account)
+        if not created:
             return self.job(jid, note="같은 요청이 이미 진행 중")
-        jid = self.store.create_job(req, via, account)
         return self.router.run(jid, approver)
 
     def submit_background(self, req: GenRequest, via: str | None, account: str | None,
                           wait_s: float | None = None) -> JobResult:
-        if jid := self._active(req):
+        with self._submit_lock:
+            jid, created = self._create(req, via, account)
+            if created:
+                self.store.set_job(jid, status="running")
+                # non-daemon: a closed MCP client does not kill an in-flight generation
+                t = threading.Thread(target=self._bg, args=(jid,), daemon=False, name=f"gemflow-{jid[:8]}")
+                self._threads[jid] = t
+                t.start()
+        if not created:
             t = self._threads.get(jid)
             if t is not None:
                 t.join(wait_s if wait_s is not None else self.settings.mcp_wait_s)
             return self.job(jid, note="같은 요청이 이미 진행 중")
-        jid = self.store.create_job(req, via, account)
-        self.store.set_job(jid, status="running")
-        t = threading.Thread(target=self._bg, args=(jid,), daemon=True, name=f"gemflow-{jid[:8]}")
-        self._threads[jid] = t
-        t.start()
         t.join(wait_s if wait_s is not None else self.settings.mcp_wait_s)
         return self.job(jid)
 
@@ -119,9 +122,8 @@ class Service:
         return [{k: j[k] for k in keys} for j in self.store.list_jobs(limit)]
 
     def quota(self) -> dict:
-        now = self.store.clock()
-        rows = [r for r in self.store.quota_rows() if datetime.fromisoformat(r["until"]) > now]
-        return {"exhausted_routes": rows, "blocked_accounts": self.store.block_rows()}
+        return {"exhausted_routes": self.store.quota_rows(active_only=True),
+                "blocked_accounts": self.store.block_rows()}
 
     def spend(self) -> dict:
         return {"month_total_usd": round(self.store.month_spend(), 4), "recent": self.store.spend_rows(20)}

@@ -160,9 +160,23 @@ class Updater:
         return fails
 
     def run(self) -> dict:
+        import fcntl
+
+        lock = paths.ensure(paths.state_dir()) / "updater.lock"
+        with open(lock, "w") as fh:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return {"result": "already-running"}
+            return self._run()
+
+    def _run(self) -> dict:
         cur = self.installed_version()
+        if cur is None:
+            self.notify("gflow 버전을 확인할 수 없음 (설치가 없거나 깨짐) — `uv tool install gflow-cli` 확인 필요")
+            return {"result": "gflow-missing"}
         latest = self.latest_release()
-        if not latest or not cur or _vkey(latest) <= _vkey(cur):
+        if not latest or _vkey(latest) <= _vkey(cur):
             return {"result": "up-to-date", "installed": cur, "latest": latest}
         if latest in self.blocked():
             return {"result": "blocked", "installed": cur, "latest": latest}
@@ -175,8 +189,12 @@ class Updater:
             return {"result": "install-failed", "installed": cur, "latest": latest}
         fails = self.verify(latest)
         if fails:
-            self.install(cur)
             self._set_blocked(self.blocked() | {latest})
+            if not self.install(cur) or self.installed_version() != cur:
+                now = self.installed_version()
+                self.notify(f"gflow {latest} 점검 실패, {cur}로 되돌리기 실패 (현재 {now}). "
+                            f"수동 조치: uv tool install gflow-cli=={cur} --force")
+                return {"result": "rollback-failed", "installed": now, "latest": latest, "failures": fails}
             self.notify(f"gflow {latest} 점검 실패 → {cur}로 되돌림: {'; '.join(fails)[:300]}")
             return {"result": "rolled-back", "installed": cur, "latest": latest, "failures": fails}
         self.store.meta_set("gflow_prev", cur)
@@ -191,8 +209,9 @@ class Updater:
         cur = self.installed_version()
         if not prev or prev == cur:
             return {"result": "nothing-to-rollback", "installed": cur}
-        if not self.install(prev):
-            return {"result": "install-failed", "installed": cur}
+        if not self.install(prev) or self.installed_version() != prev:
+            self.notify(f"gflow {prev}로 되돌리기 실패 (현재 {self.installed_version()})")
+            return {"result": "rollback-failed", "installed": self.installed_version()}
         if cur:
             self._set_blocked(self.blocked() | {cur})
         self.store.meta_set("gflow_current", prev)

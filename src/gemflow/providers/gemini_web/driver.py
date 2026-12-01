@@ -93,7 +93,9 @@ class GeminiWebProvider:
                 try:
                     editor.wait_for(state="visible", timeout=30_000)
                 except Exception:  # noqa: BLE001
-                    st = classify(page.locator("body").inner_text()[:3000], page.url, datetime.now())
+                    main = page.locator("main")
+                    txt = main.first.inner_text()[:3000] if main.count() else ""
+                    st = classify(txt, page.url, _now())
                     return st or UiDrift("Gemini 입력창을 찾지 못함")
                 time.sleep(browser.jitter(1500))
                 self._choose_tool(page, ui["tools_button"], tools[req.kind])
@@ -148,11 +150,11 @@ class GeminiWebProvider:
                     return UiDrift("다운로드 버튼은 있으나 파일을 받지 못함")
                 return Success(files=files, text=_clean(resp.inner_text()), meta={"model": f"gemini-web:{req.kind}"})
             text = resp.inner_text()
-            if _done(resp) and (st := classify(text, page.url, datetime.now()) or self._overlay_state(page)):
+            if _done(resp) and (st := classify(text, page.url, _now()) or self._overlay_state(page)):
                 return st
             if _done(resp) and text.strip() and not _generating(text):
                 # finished with text only: Gemini declined or answered without generating
-                st = classify(text, page.url, datetime.now())
+                st = classify(text, page.url, _now())
                 return st or UiDrift(f"생성 결과 없이 응답이 끝남: {text.strip()[:200]}")
         return Transient(f"{timeout_s}초 안에 결과가 나오지 않음")
 
@@ -163,7 +165,7 @@ class GeminiWebProvider:
                 " [role=alert], [role=dialog]')].map(e=>e.innerText).join('\\n')")
         except Exception:  # noqa: BLE001
             return None
-        return classify(txt, page.url, datetime.now()) if txt.strip() else None
+        return classify(txt, page.url, _now()) if txt.strip() else None
 
     def _download(self, page, resp, req, dl, out_dir: Path) -> list[Path]:
         files: list[Path] = []
@@ -181,6 +183,10 @@ class GeminiWebProvider:
             files.append(dest)
             time.sleep(browser.jitter(1200))
         return files
+
+
+def _now() -> datetime:
+    return datetime.now().astimezone()
 
 
 def _clean(text: str) -> str:

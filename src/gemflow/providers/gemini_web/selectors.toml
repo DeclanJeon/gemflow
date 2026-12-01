@@ -24,12 +24,16 @@ music = 420
 image = 240
 video = 900
 
-# Lower-cased substrings matched against the latest response / dialogs / snackbars only.
+# Lower-cased substrings matched against the latest response, overlays/dialogs, or the
+# main pane only (never the sidebar). Keep them sentence-specific: a loose word turns
+# ordinary text into a quota/block/refusal. Order: blocked > quota > refused > error.
 [states]
-quota = ["한도에 도달", "사용량 한도", "한도를 초과", "한도가 초과", "limit reached", "reached your limit",
-         "usage limit", "quota", "더 이상 생성할 수 없", "내일 다시", "can't create more", "try again later",
-         "나중에 다시 시도"]
-auth = ["로그인", "sign in to continue", "choose an account", "계정 선택"]
-blocked = ["unusual activity", "비정상적인 활동", "로봇이 아닙니다", "not a robot", "captcha", "자동화된 쿼리"]
-refused = ["만들 수 없습니다", "생성할 수 없습니다", "도와드릴 수 없", "can't help with", "can't create",
-           "정책", "policy", "안전 가이드라인"]
+quota = ["한도에 도달", "사용량 한도", "한도를 초과", "한도가 초과", "생성 한도", "limit reached",
+         "reached your limit", "usage limit", "더 이상 생성할 수 없", "can't create more", "cannot create more"]
+blocked = ["unusual activity", "unusual traffic", "비정상적인 활동", "비정상적인 트래픽", "자동화된 쿼리",
+           "로봇이 아닙니다", "not a robot"]
+blocked_urls = ["google.com/sorry/", "/recaptcha/"]
+refused = ["만들 수 없습니다", "생성할 수 없습니다", "도와드릴 수 없", "can't help with", "can't create that",
+           "i can't create", "안전 가이드라인", "safety guidelines"]
+error = ["문제가 발생했습니다", "오류가 발생했습니다", "something went wrong", "다시 시도해 주세요",
+         "try again later", "please try again"]

@@ -245,7 +245,7 @@ def updater_run():
     """지금 한 번 확인·업데이트."""
     r = _updater().run()
     click.echo(json.dumps(r, ensure_ascii=False))
-    sys.exit(1 if r["result"] in ("rolled-back", "install-failed") else 0)
+    sys.exit(1 if r["result"] in ("rolled-back", "rollback-failed", "install-failed", "gflow-missing") else 0)
 
 
 @updater.command("status")

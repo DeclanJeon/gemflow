@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from functools import cache
 from pathlib import Path
 
-from gemflow.domain import AuthRequired, Blocked, ContentRefused, Outcome, QuotaExhausted
+from gemflow.domain import AuthRequired, Blocked, ContentRefused, Outcome, QuotaExhausted, Transient
 
 SELECTORS = Path(__file__).with_name("selectors.toml")
 
@@ -35,14 +35,20 @@ def parse_reset(text: str, now: datetime) -> datetime | None:
 
 
 def classify(text: str, url: str, now: datetime) -> Outcome | None:
+    """``now`` should be timezone-aware local time; a naive value is treated as local."""
+    now = now.astimezone() if now.tzinfo is None else now
+    st = config()["states"]
+    if any(u in url for u in st["blocked_urls"]):
+        return Blocked(f"Google 차단 페이지: {url[:120]}")
     if "accounts.google.com" in url or "/signin" in url:
         return AuthRequired("Google 로그인 화면")
     low = (text or "").lower()
-    st = config()["states"]
     if any(p.lower() in low for p in st["blocked"]):
         return Blocked(text.strip()[:200])
     if any(p.lower() in low for p in st["quota"]):
         return QuotaExhausted(text.strip()[:200], parse_reset(text, now))
     if any(p.lower() in low for p in st["refused"]):
         return ContentRefused(text.strip()[:200])
+    if any(p.lower() in low for p in st["error"]):
+        return Transient(text.strip()[:200])
     return None

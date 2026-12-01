@@ -39,6 +39,14 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def _aware(dt: datetime) -> datetime:
+    """Naive datetimes are local wall-clock times (e.g. a reset time read off the UI)."""
+    return dt.astimezone() if dt.tzinfo is None else dt
+
+
+STALE_AFTER = timedelta(hours=2)
+
+
 class Store:
     def __init__(self, path: Path, clock: Callable[[], datetime] = _utcnow) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -82,13 +90,59 @@ class Store:
         rows = self._x("SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,))
         return [dict(r) for r in rows.fetchall()]
 
+    def _tx(self, fn):
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                out = fn()
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+            if out is False or out is None:
+                self._db.execute("ROLLBACK")
+            else:
+                self._db.execute("COMMIT")
+            return out
+
+    def create_job_unless_active(self, req: GenRequest, via: str | None, account: str | None) -> tuple[str, bool]:
+        """Atomically return (existing active job, False) or (new job, True)."""
+        digest = req.digest()
+        result: list[tuple[str, bool]] = []
+
+        def body():
+            if jid := self.find_active(digest):
+                result.append((jid, False))
+                return False
+            jid = uuid.uuid4().hex
+            now = self._now()
+            self._db.execute(
+                "INSERT INTO jobs(id,kind,digest,request,via,account,status,created_at,updated_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?)",
+                (jid, req.kind, digest, req.to_json(), via, account, "queued", now, now),
+            )
+            result.append((jid, True))
+            return True
+
+        self._tx(body)
+        return result[0]
+
+    def fail_stale(self, older_than: timedelta = STALE_AFTER) -> int:
+        cutoff = (self.clock() - older_than).isoformat()
+        cur = self._x(
+            "UPDATE jobs SET status='failed', exit_code=1, detail='중단된 작업 (프로세스 종료/시간 초과)', updated_at=?"
+            " WHERE status IN ('running','queued') AND updated_at < ?",
+            (self._now(), cutoff),
+        )
+        return cur.rowcount
+
     def find_active(self, digest: str) -> str | None:
         q = f"SELECT id FROM jobs WHERE digest=? AND status IN ({','.join('?' * len(ACTIVE))})"
         r = self._x(q + " ORDER BY created_at DESC", (digest, *ACTIVE)).fetchone()
         return r["id"] if r else None
 
     def active_count(self) -> int:
-        q = f"SELECT COUNT(*) c FROM jobs WHERE status IN ('queued','running')"
+        self.fail_stale()
+        q = "SELECT COUNT(*) c FROM jobs WHERE status IN ('queued','running')"
         return self._x(q).fetchone()["c"]
 
     def add_attempt(self, job_id: str, route: str, outcome: str, detail: str = "") -> None:
@@ -126,6 +180,26 @@ class Store:
     def approval_expired(self, a: dict) -> bool:
         return datetime.fromisoformat(a["expires_at"]) <= self.clock()
 
+    def supersede_approvals(self, job_id: str) -> None:
+        self._x("UPDATE approvals SET used_at=?, method='superseded' WHERE job_id=? AND used_at IS NULL",
+                (self._now(), job_id))
+
+    def claim_approval(self, aid: str, method: str, job_id: str, from_status: str) -> bool:
+        """Consume an approval AND move its job from_status -> running, atomically (all or nothing)."""
+
+        def body():
+            now = self._now()
+            a = self._db.execute(
+                "UPDATE approvals SET used_at=?, method=? WHERE id=? AND job_id=? AND used_at IS NULL AND expires_at>?",
+                (now, method, aid, job_id, now))
+            if a.rowcount != 1:
+                return False
+            j = self._db.execute("UPDATE jobs SET status='running', updated_at=? WHERE id=? AND status=?",
+                                 (now, job_id, from_status))
+            return j.rowcount == 1
+
+        return bool(self._tx(body))
+
     def consume_approval(self, aid: str, method: str) -> bool:
         with self._lock:
             cur = self._db.execute(
@@ -151,17 +225,22 @@ class Store:
 
     # ---- quota ------------------------------------------------------------
     def set_quota_exhausted(self, route: str, until: datetime, detail: str = "") -> None:
-        self._x("INSERT OR REPLACE INTO quota(route,until,detail) VALUES(?,?,?)", (route, until.isoformat(), detail))
+        self._x("INSERT OR REPLACE INTO quota(route,until,detail) VALUES(?,?,?)",
+                (route, _aware(until).isoformat(), detail))
 
     def quota_blocked_until(self, route: str) -> datetime | None:
         r = self._x("SELECT until FROM quota WHERE route=?", (route,)).fetchone()
         if not r:
             return None
-        until = datetime.fromisoformat(r["until"])
+        until = _aware(datetime.fromisoformat(r["until"]))
         return until if until > self.clock() else None
 
-    def quota_rows(self) -> list[dict]:
-        return [dict(r) for r in self._x("SELECT * FROM quota").fetchall()]
+    def quota_rows(self, active_only: bool = False) -> list[dict]:
+        rows = [dict(r) for r in self._x("SELECT * FROM quota").fetchall()]
+        if active_only:
+            now = self.clock()
+            rows = [r for r in rows if _aware(datetime.fromisoformat(r["until"])) > now]
+        return rows
 
     def clear_quota(self, route: str | None = None) -> None:
         if route:

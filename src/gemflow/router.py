@@ -84,6 +84,15 @@ class Router:
 
     # ---- execution --------------------------------------------------------
     def run(self, job_id: str, approver: Approver | None = None) -> JobResult:
+        try:
+            return self._run(job_id, approver)
+        except BaseException as e:
+            if (self.store.get_job(job_id) or {}).get("status") in ("running", "queued"):
+                self.store.set_job(job_id, status="failed", exit_code=1,
+                                   detail=f"중단됨: {type(e).__name__}: {e}"[:300])
+            raise
+
+    def _run(self, job_id: str, approver: Approver | None) -> JobResult:
         job = self.store.get_job(job_id)
         req = GenRequest.from_json(job["request"])
         self.store.set_job(job_id, status="running")
@@ -149,15 +158,20 @@ class Router:
         if a["used_at"]:
             return JobResult(jid, "rejected", EXIT["usage"], detail="이미 사용된 승인")
         if self.store.approval_expired(a):
-            self.store.set_job(jid, status="held", detail="승인 만료")
+            if job["status"] == "needs_approval":
+                self.store.set_job(jid, status="held", detail="승인 만료")
             return JobResult(jid, "rejected", EXIT["usage"], detail="승인 만료 (15분). `gemflow retry`로 다시 시도")
         req = GenRequest.from_json(job["request"])
         if job["status"] != "needs_approval" or req.digest() != a["digest"]:
             return JobResult(jid, "rejected", EXIT["usage"], detail="요청 내용이 승인 당시와 다름 (참조 파일 변경 등)")
-        if not self.store.consume_approval(approval_id, method):
-            return JobResult(jid, "rejected", EXIT["usage"], detail="승인을 사용할 수 없음")
+        if not self.store.claim_approval(approval_id, method, jid, "needs_approval"):
+            return JobResult(jid, "rejected", EXIT["usage"], detail="승인을 사용할 수 없음 (이미 처리 중이거나 대체됨)")
         route = Route(a["route"])
-        return self._metered_call(jid, req, route, self.providers[route.provider], a)
+        try:
+            return self._metered_call(jid, req, route, self.providers[route.provider], self.store.get_approval(approval_id))
+        except BaseException as e:
+            self.store.set_job(jid, status="failed", exit_code=1, detail=f"중단됨: {type(e).__name__}"[:300])
+            raise
 
     # ---- internals ----------------------------------------------------------
     def _now(self) -> datetime:
@@ -184,6 +198,7 @@ class Router:
             return self._finish(job_id, "held", "held", None,
                                 detail="구독 경로 소진, API 사용 불가: " + reason + " | " + "; ".join(notes))
         est = prov.estimate(req)
+        self.store.supersede_approvals(job_id)
         aid = self.store.create_approval(job_id, req.digest(), route.key, est.model, est,
                                          self.settings.approval_ttl_s)
         a = self.store.get_approval(aid)
@@ -194,17 +209,22 @@ class Router:
                              detail=info["reason"], attempts=self.store.attempts(job_id))
         if not approver(info):
             return self._finish(job_id, "held", "held", None, detail="사용자가 API 비용 승인을 거절함")
-        if not self.store.consume_approval(aid, "cli-tty"):
+        if not self.store.claim_approval(aid, "cli-tty", job_id, "running"):
             return self._finish(job_id, "held", "held", None, detail="승인 만료")
         return self._metered_call(job_id, req, route, prov, self.store.get_approval(aid))
 
     def _metered_call(self, job_id: str, req: GenRequest, route: Route, prov: Provider, a: dict) -> JobResult:
-        self.store.set_job(job_id, status="running")
-        out = self._call(job_id, prov, req, route, retries=0)
+        try:
+            out = self._call(job_id, prov, req, route, retries=0)
+        except BaseException:
+            self.store.add_spend(job_id, a["id"], a["model"], a["usd_high"], "unknown")
+            raise
         if isinstance(out, Success):
             return self._succeed(job_id, req, route, prov, out, a, a["usd_high"])
-        if isinstance(out, Transient):
+        if not isinstance(out, Unsupported):
+            # the call was made under a consumed approval; we cannot prove it was not billed
             self.store.add_spend(job_id, a["id"], a["model"], a["usd_high"], "unknown")
+        if isinstance(out, Transient):
             return self._fail(job_id, route, "transient",
                               f"API 호출 실패({out.detail}). 과금 여부 불명 — 재시도하려면 새 승인 필요")
         kind = {QuotaExhausted: "held", ContentRefused: "refused", AuthRequired: "auth"}.get(type(out), "drift")

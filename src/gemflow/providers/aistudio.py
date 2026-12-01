@@ -126,7 +126,11 @@ class AiStudioProvider:
                 text = getattr(res, "output_text", None) or text
                 usage = getattr(res, "usage", None)
         except Exception as e:  # noqa: BLE001 - classified below
-            return _classify(e)
+            if not files:
+                return _classify(e)
+            partial = f"{len(files)}/{req.count}"
+            return Success(files=files, text=text, meta={"model": body["model"], "partial": partial,
+                                                         "partial_error": str(_classify(e))})
         meta = {"model": body["model"]}
         if usage is not None:
             meta["usage"] = usage.model_dump() if hasattr(usage, "model_dump") else str(usage)
