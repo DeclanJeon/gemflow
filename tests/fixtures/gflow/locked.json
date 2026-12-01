@@ -1,0 +1,14 @@
+{
+  "status": "fail",
+  "error": {
+    "type": "https://gflow-cli.dev/errors/profile-locked",
+    "title": "profile-locked",
+    "detail": "profile-locked detail",
+    "charged": "no",
+    "next_action": "wait",
+    "retryable": false,
+    "class": "ProfileLockedError",
+    "exit_code": 11,
+    "exit_code_legacy": 11
+  }
+}

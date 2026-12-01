@@ -1,0 +1,14 @@
+{
+  "status": "fail",
+  "error": {
+    "type": "https://gflow-cli.dev/errors/brand-new-thing",
+    "title": "brand-new-thing",
+    "detail": "brand-new-thing detail",
+    "charged": "no",
+    "next_action": "wait",
+    "retryable": false,
+    "class": "NewError",
+    "exit_code": 99,
+    "exit_code_legacy": 99
+  }
+}

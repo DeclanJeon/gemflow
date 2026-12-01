@@ -1,0 +1,15 @@
+{
+  "status": "ok",
+  "command": "video t2v",
+  "media_id": "v1",
+  "succeeded": true,
+  "local_path": "__OUT__/v1.mp4",
+  "request": {
+    "model": "omni-1.2-flash",
+    "duration": 8
+  },
+  "route": "ui",
+  "visibility": "headed",
+  "retried": false,
+  "quoted_credits": 10
+}

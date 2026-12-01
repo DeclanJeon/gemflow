@@ -1,0 +1,200 @@
+"""Google Flow via the installed gflow CLI. We parse only its ``--json`` contract.
+
+Never import gflow internals: they change release to release.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+
+from gemflow.config import Settings
+from gemflow.domain import (
+    AuthRequired,
+    Blocked,
+    ContentRefused,
+    GenRequest,
+    Outcome,
+    QuotaExhausted,
+    Success,
+    Transient,
+    UiDrift,
+    Unsupported,
+)
+
+# Commands/options we depend on. The updater verifies each one is still in `--help`.
+CONTRACT: dict[tuple[str, str], list[str]] = {
+    ("image", "t2i"): ["--model", "--aspect", "--count", "--out", "--profile", "--json"],
+    ("image", "i2i"): ["--ref", "--model", "--aspect", "--count", "--out", "--profile", "--json"],
+    ("video", "t2v"): ["--aspect", "--duration", "--profile", "--max-credits", "--out-dir", "--json"],
+    ("video", "i2v"): ["--initial-frame", "--aspect", "--duration", "--profile", "--max-credits",
+                       "--out-dir", "--json"],
+}
+
+IMAGE_ASPECTS = {"9:16", "16:9", "1:1", "4:3", "3:4"}
+VIDEO_ASPECTS = {"9:16", "16:9"}
+
+_BY_TYPE: dict[str, type] = {
+    "rate-limit": QuotaExhausted,
+    "insufficient-credits": QuotaExhausted,
+    "waf-rejection": Blocked,
+    "recaptcha-mint": Blocked,
+    "auth-expired": AuthRequired,
+    "auth-missing": AuthRequired,
+    "aisandbox-auth": AuthRequired,
+    "flow-account-chooser": AuthRequired,
+    "ui-selector-drift": UiDrift,
+    "flow-app": UiDrift,
+    "flow-agent-ui": UiDrift,
+    "wire-format": UiDrift,
+    "bad-parameter": UiDrift,  # we built a bad command: a bug or a changed contract
+    "content-policy": ContentRefused,
+    "ui-mode-unavailable": Unsupported,
+    "flow-host-migrated": Unsupported,
+    "model-mode-incompatibility": Unsupported,
+    "video-model-selection": Unsupported,
+    "flow-access-unavailable": Unsupported,
+    "profile-locked": Unsupported,  # another process holds the profile: try the next path
+    "network": Transient,
+    "transport-timeout": Transient,
+    "media-download": Transient,
+    "credit-cap-exceeded": UiDrift,
+}
+_BY_EXIT: dict[int, type] = {40: QuotaExhausted, 3: AuthRequired, 10: Blocked, 23: UiDrift, 41: ContentRefused}
+
+Runner = Callable[[list[str], dict[str, str], float], tuple[int, str, str]]
+
+
+def subprocess_runner(argv: list[str], env: dict[str, str], timeout: float) -> tuple[int, str, str]:
+    try:
+        p = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired:
+        return 124, "", "timeout"
+    except FileNotFoundError as e:
+        return 127, "", str(e)
+    return p.returncode, p.stdout, p.stderr
+
+
+def gflow_env() -> dict[str, str]:
+    env = dict(os.environ)
+    env.update({"GFLOW_CLI_UPDATE_CHECK": "0", "GFLOW_CLI_EXIT_CODES": "2",
+                "GFLOW_CLI_LEASE_WAIT_SECONDS": env.get("GFLOW_CLI_LEASE_WAIT_SECONDS", "60")})
+    return env
+
+
+def _make(cls: type, msg: str) -> Outcome:
+    if cls is QuotaExhausted:
+        return QuotaExhausted(msg)
+    if cls is AuthRequired:
+        return AuthRequired(msg)
+    return cls(msg)
+
+
+def classify(returncode: int, stdout: str) -> Outcome | None:
+    """Map a gflow `--json` failure document to an Outcome. ``None`` means "not a failure"."""
+    try:
+        data = json.loads(stdout)
+    except (json.JSONDecodeError, TypeError):
+        tail = (stdout or "").strip()[-300:]
+        return UiDrift(f"gflow 결과 해석 불가 (exit {returncode}): {tail}")
+    if not isinstance(data, dict):
+        return UiDrift(f"gflow 결과 해석 불가 (exit {returncode})")
+    if data.get("status") == "ok":
+        return None
+    err = data.get("error") if isinstance(data.get("error"), dict) else {}
+    charged = err.get("charged") or data.get("charged")
+    detail = err.get("detail") or data.get("error_message") or err.get("title") or "gflow 실패"
+    slug = str(err.get("type") or "").rstrip("/").rsplit("/", 1)[-1]
+    cls = _BY_TYPE.get(slug)
+    if cls is None:
+        cls = _BY_EXIT.get(int(err.get("exit_code") or returncode or 0))
+        if cls is None:
+            return UiDrift(f"gflow 결과 해석 불가 (type={slug or '?'}, exit {returncode}): {detail}")
+    if charged in ("yes", "maybe") and cls in (Transient, UiDrift, Unsupported):
+        # Flow may have billed/queued it: never retry or fall through silently.
+        return UiDrift(f"{detail} (charged: {charged} — `gflow data list`로 확인)")
+    if not err and data.get("status") == "fail":
+        return UiDrift(f"{detail} (charged: {charged or '?'})")
+    return _make(cls, f"[{slug}] {detail}")
+
+
+class FlowProvider:
+    name = "flow"
+    billing = "subscription"
+
+    def __init__(self, settings: Settings, runner: Runner = subprocess_runner) -> None:
+        self.settings = settings
+        self.runner = runner
+
+    def unsupported_reason(self, req: GenRequest) -> str | None:
+        if req.kind == "music":
+            return "Flow는 음악을 만들지 않음"
+        if req.kind == "image":
+            if not 1 <= req.count <= 4:
+                return "Flow 이미지는 1~4장"
+            if req.aspect and req.aspect not in IMAGE_ASPECTS:
+                return f"Flow 이미지 비율 미지원: {req.aspect}"
+        if req.kind == "video":
+            if len(req.refs) > 1:
+                return "Flow 영상은 시작 프레임 1장만 지원"
+            if req.aspect and req.aspect not in VIDEO_ASPECTS:
+                return f"Flow 영상 비율 미지원: {req.aspect}"
+            if req.duration and not 3 <= req.duration <= 15:
+                return "Flow 영상 길이는 3~15초"
+        return None
+
+    def estimate(self, req: GenRequest):
+        return None
+
+    def argv(self, req: GenRequest, account: str, out_dir: Path) -> list[str]:
+        g = self.settings.gflow_bin
+        profile = self.settings.gflow_profile(account)
+        if req.kind == "image":
+            sub = "i2i" if req.refs else "t2i"
+            argv = [g, "image", sub, req.prompt]
+            for r in req.refs:
+                argv += ["--ref", r]
+            argv += ["--model", "nano-pro" if req.pro else self.settings.flow_image_model,
+                     "--count", str(req.count), "--out", str(out_dir)]
+            if req.aspect:
+                argv += ["--aspect", req.aspect]
+        else:
+            if req.refs:
+                argv = [g, "video", "i2v", "--initial-frame", req.refs[0], req.prompt]
+            else:
+                argv = [g, "video", "t2v", req.prompt]
+            argv += ["--max-credits", str(self.settings.flow_max_credits), "--out-dir", str(out_dir)]
+            if req.aspect:
+                argv += ["--aspect", req.aspect]
+            if req.duration:
+                argv += ["--duration", str(req.duration)]
+        return argv + ["--profile", profile, "--json"]
+
+    def generate(self, req: GenRequest, account: str | None, out_dir: Path) -> Outcome:
+        if reason := self.unsupported_reason(req):
+            return Unsupported(reason)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        timeout = 1800 if req.kind == "video" else 600
+        code, stdout, stderr = self.runner(self.argv(req, account or "", out_dir), gflow_env(), timeout)
+        if code == 127:
+            return Unsupported(f"gflow 실행 불가: {stderr}")
+        if code == 124:
+            return UiDrift("gflow 시간 초과 (결과 불명 — `gflow data list`로 확인)")
+        failure = classify(code, stdout)
+        if failure is not None:
+            return failure
+        data = json.loads(stdout)
+        if req.kind == "image":
+            files = [Path(i["local_path"]) for i in data.get("images", []) if i.get("local_path")]
+        else:
+            files = [Path(data["local_path"])] if data.get("local_path") else []
+        files = [f for f in files if f.is_file()]
+        if not files:
+            return UiDrift("gflow 성공 보고했지만 결과 파일 없음")
+        meta = {"model": data.get("model") or (data.get("request") or {}).get("model"),
+                "gflow_route": data.get("route"), "warnings": data.get("warnings", []),
+                "quoted_credits": data.get("quoted_credits"), "project_id": data.get("project_id")}
+        return Success(files=files, meta=meta)

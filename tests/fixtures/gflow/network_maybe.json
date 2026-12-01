@@ -1,0 +1,14 @@
+{
+  "status": "fail",
+  "error": {
+    "type": "https://gflow-cli.dev/errors/network",
+    "title": "network",
+    "detail": "network detail",
+    "charged": "maybe",
+    "next_action": "wait",
+    "retryable": false,
+    "class": "NetworkError",
+    "exit_code": 42,
+    "exit_code_legacy": 6
+  }
+}
