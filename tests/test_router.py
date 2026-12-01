@@ -182,3 +182,12 @@ def test_metered_unsupported_without_key(env):
     provs["aistudio"].unsupported = "GEMINI_API_KEY 없음"
     res = r.run(job(store))
     assert res.status == "held" and res.exit_code == 21 and "GEMINI_API_KEY" in res.detail
+
+
+def test_flow_drift_mentions_recent_gflow_update(env):
+    r, store, provs, clock = env
+    store.meta_set("gflow_updated_at", (clock.t - timedelta(hours=3)).isoformat())
+    store.meta_set("gflow_current", "0.112.0")
+    provs["flow"].outcomes = {"main": [UiDrift("gflow 결과 해석 불가")]}
+    res = r.run(job(store, kind="image"))
+    assert res.exit_code == 23 and "gemflow updater rollback" in res.detail and "0.112.0" in res.detail

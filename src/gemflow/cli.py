@@ -226,5 +226,98 @@ def mcp():
     run()
 
 
+def _updater():
+    from gemflow import paths
+    from gemflow.config import Settings
+    from gemflow.store import Store
+    from gemflow.updater import Updater
+
+    return Updater(Settings.load(), Store(paths.db_path()))
+
+
+@main.group()
+def updater():
+    """gflow 자동 업데이트 (GitHub 릴리스 → 점검 → 실패 시 되돌림)."""
+
+
+@updater.command("run")
+def updater_run():
+    """지금 한 번 확인·업데이트."""
+    r = _updater().run()
+    click.echo(json.dumps(r, ensure_ascii=False))
+    sys.exit(1 if r["result"] in ("rolled-back", "install-failed") else 0)
+
+
+@updater.command("status")
+def updater_status():
+    click.echo(json.dumps(_updater().status(), ensure_ascii=False, indent=2))
+
+
+@updater.command("rollback")
+def updater_rollback():
+    """직전 gflow 버전으로 되돌리고 현재 버전을 차단."""
+    click.echo(json.dumps(_updater().rollback(), ensure_ascii=False))
+
+
+@updater.command("unblock")
+@click.argument("version")
+def updater_unblock(version):
+    _updater().unblock(version)
+    click.echo(f"{version} 차단 해제")
+
+
+@updater.command("install")
+def updater_install():
+    """30분마다 도는 systemd 사용자 타이머 설치."""
+    from gemflow import systemd
+
+    click.echo(f"설치: {systemd.install()}")
+
+
+@updater.command("uninstall")
+def updater_uninstall():
+    from gemflow import systemd
+
+    systemd.uninstall()
+    click.echo("타이머 제거")
+
+
+@main.command()
+@click.option("--live", is_flag=True, help="Gemini 웹을 실제로 열어 로그인·플랜 확인 (생성 없음)")
+def doctor(live):
+    """설치·설정 점검 (한도·비용 사용 없음)."""
+    import shutil as _sh
+
+    from gemflow import paths
+    from gemflow.config import Settings
+    from gemflow.providers.aistudio import load_api_key
+    from gemflow.providers.gemini_web.browser import profile_dir
+
+    s = Settings.load()
+    ok = True
+
+    def line(good, msg):
+        nonlocal ok
+        ok = ok and good
+        click.echo(("OK   " if good else "FAIL ") + msg)
+
+    line(bool(_sh.which(s.gflow_bin)), f"gflow 실행 파일: {_sh.which(s.gflow_bin)}")
+    line(bool(_sh.which("google-chrome") or _sh.which("google-chrome-stable")), "시스템 Chrome")
+    for acct in s.accounts:
+        line((profile_dir(acct) / "Default").exists(), f"Gemini 웹 프로필 {acct}: {profile_dir(acct)}")
+    click.echo(("OK   " if load_api_key() else "INFO ") + "GEMINI_API_KEY " + ("있음" if load_api_key() else
+               "없음 — 구독 소진 시 API 대체 불가 (~/.config/gemflow/.env)"))
+    click.echo(f"INFO 출력 폴더: {s.output_dir}")
+    click.echo(f"INFO DB: {paths.db_path()}")
+    click.echo("INFO gflow: " + json.dumps(_updater().status(), ensure_ascii=False))
+    if live:
+        from gemflow.providers.gemini_web import auth as wauth
+
+        for acct in s.accounts:
+            st = wauth.status(acct)
+            line(st["logged_in"], f"Gemini 웹 {acct}: {st}")
+    sys.exit(0 if ok else 1)
+
+
 if __name__ == "__main__":
     main()

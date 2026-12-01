@@ -34,6 +34,12 @@ from gemflow.domain import (
 )
 from gemflow.store import Store
 
+
+def update_hint(store: Store) -> str | None:
+    from gemflow.updater import recent_update_hint
+
+    return recent_update_hint(store)
+
 API = "aistudio"
 Approver = Callable[[dict], bool]
 
@@ -121,7 +127,10 @@ class Router:
                                       f"{route.key}: 로그인 필요 — `gemflow auth login --account {route.account}`"
                                       f" {out.detail}".strip())
                 case UiDrift():
-                    return self._fail(job_id, route, "drift", f"{route.key}: {out.detail}")
+                    detail = f"{route.key}: {out.detail}"
+                    if route.provider == "flow" and (hint := update_hint(self.store)):
+                        detail += f" | {hint}"
+                    return self._fail(job_id, route, "drift", detail)
                 case ContentRefused():
                     return self._fail(job_id, route, "refused", f"{route.key}: {out.reason}")
                 case Transient():
