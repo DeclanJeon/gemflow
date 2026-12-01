@@ -1,0 +1,184 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from gemflow.config import Settings
+from gemflow.domain import (AuthRequired, Blocked, GenRequest, QuotaExhausted, Route, Transient,
+                            UiDrift)
+from gemflow.router import Router
+from gemflow.store import Store
+from tests.fakes import FakeProvider
+
+
+class Clock:
+    def __init__(self):
+        self.t = datetime(2026, 12, 2, tzinfo=UTC)
+
+    def __call__(self):
+        return self.t
+
+
+@pytest.fixture
+def env(tmp_path):
+    clock = Clock()
+    s = Settings(output_dir=tmp_path / "out")
+    store = Store(tmp_path / "db", clock=clock)
+    provs = {"gemini_web": FakeProvider("gemini_web"), "flow": FakeProvider("flow"),
+             "aistudio": FakeProvider("aistudio", billing="metered")}
+    return Router(s, store, provs), store, provs, clock
+
+
+def job(store, kind="music", prompt="p", via=None, account=None):
+    return store.create_job(GenRequest(kind=kind, prompt=prompt), via, account)
+
+
+def test_plan_account_major_order(env):
+    r, *_ = env
+    music = [x.key for x in r.plan(GenRequest(kind="music", prompt="p"), None, None)]
+    assert music == ["gemini_web:main", "gemini_web:backup", "aistudio"]
+    image = [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), None, None)]
+    assert image == ["flow:main", "gemini_web:main", "flow:backup", "gemini_web:backup", "aistudio"]
+    assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "gemini_web", "backup")] == [
+        "gemini_web:backup"]
+    assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "api", None)] == ["aistudio"]
+
+
+def test_success_saves_artifacts(env):
+    r, store, provs, _ = env
+    res = r.run(job(store))
+    assert res.status == "succeeded" and res.exit_code == 0 and res.route == "gemini_web:main"
+    assert res.files and res.files[0].endswith(".bin")
+    assert store.get_job(res.job_id)["status"] == "succeeded"
+
+
+def test_quota_falls_through_and_is_remembered(env):
+    r, store, provs, clock = env
+    provs["gemini_web"].outcomes = {"main": [QuotaExhausted("limit")]}
+    res = r.run(job(store))
+    assert res.route == "gemini_web:backup"
+    assert store.quota_blocked_until("gemini_web:main") == clock.t + timedelta(hours=5)
+    provs["gemini_web"].calls.clear()
+    r.run(job(store, prompt="second"))
+    assert provs["gemini_web"].calls == [("backup", "second")]
+
+
+def test_drift_stops_no_fallthrough(env):
+    r, store, provs, _ = env
+    provs["gemini_web"].outcomes = {"main": [UiDrift("selector")]}
+    res = r.run(job(store))
+    assert res.status == "failed" and res.exit_code == 23
+    assert provs["gemini_web"].calls == [("main", "p")] and provs["aistudio"].calls == []
+
+
+def test_auth_required_exit3(env):
+    r, store, provs, _ = env
+    provs["gemini_web"].outcomes = {"main": [AuthRequired("login")]}
+    assert r.run(job(store)).exit_code == 3
+
+
+def test_blocked_skips_account_and_persists(env):
+    r, store, provs, _ = env
+    provs["flow"].outcomes = {"main": [Blocked("waf")]}
+    res = r.run(job(store, kind="image"))
+    assert res.route == "flow:backup"
+    assert store.account_blocked("main") == "waf"
+    assert ("main", "p") not in provs["gemini_web"].calls
+    provs["flow"].calls.clear()
+    r.run(job(store, kind="image", prompt="again"))
+    assert provs["flow"].calls == [("backup", "again")]
+
+
+def test_subscription_transient_retried_once(env):
+    r, store, provs, _ = env
+    provs["gemini_web"].outcomes = {"main": [Transient("net"), "ok"]}
+    assert r.run(job(store)).status == "succeeded"
+    assert len(provs["gemini_web"].calls) == 2
+
+
+def _exhaust(provs):
+    provs["gemini_web"].outcomes = {"main": [QuotaExhausted()], "backup": [QuotaExhausted()]}
+
+
+def test_noninteractive_never_calls_metered(env):
+    r, store, provs, _ = env
+    _exhaust(provs)
+    res = r.run(job(store))
+    assert res.status == "needs_approval" and res.exit_code == 20
+    assert res.approval["estimate_usd"] == [0.08, 0.08] and res.approval["approval_id"]
+    assert provs["aistudio"].calls == []
+    assert store.get_job(res.job_id)["status"] == "needs_approval"
+
+
+def test_tty_approver_yes_calls_once_and_records_spend(env):
+    r, store, provs, _ = env
+    _exhaust(provs)
+    seen = []
+    res = r.run(job(store), approver=lambda a: seen.append(a) or True)
+    assert res.status == "succeeded" and res.route == "aistudio"
+    assert len(provs["aistudio"].calls) == 1 and seen[0]["model"] == "aistudio-model"
+    assert abs(store.month_spend() - 0.08) < 1e-9
+    assert store.get_approval(seen[0]["approval_id"])["method"] == "cli-tty"
+
+
+def test_tty_approver_no_holds(env):
+    r, store, provs, _ = env
+    _exhaust(provs)
+    res = r.run(job(store), approver=lambda a: False)
+    assert res.status == "held" and res.exit_code == 21 and provs["aistudio"].calls == []
+
+
+def test_approve_flow(env):
+    r, store, provs, _ = env
+    _exhaust(provs)
+    res = r.run(job(store))
+    ok = r.approve(res.approval["approval_id"], "mcp")
+    assert ok.status == "succeeded" and len(provs["aistudio"].calls) == 1
+    again = r.approve(res.approval["approval_id"], "mcp")
+    assert again.status == "rejected" and len(provs["aistudio"].calls) == 1
+
+
+def test_approve_rejects_expired_and_mismatched(env, tmp_path):
+    r, store, provs, clock = env
+    _exhaust(provs)
+    res = r.run(job(store))
+    clock.t += timedelta(minutes=16)
+    exp = r.approve(res.approval["approval_id"], "mcp")
+    assert exp.status == "rejected" and "만료" in exp.detail
+    assert store.get_job(res.job_id)["status"] == "held"
+    # mismatched: ref file content changes after approval
+    ref = tmp_path / "r.png"
+    ref.write_bytes(b"a")
+    provs["gemini_web"].outcomes = {"*": [QuotaExhausted(), QuotaExhausted()]}
+    store.clear_quota()
+    jid = store.create_job(GenRequest(kind="music", prompt="q", refs=(str(ref),)), None, None)
+    res2 = r.run(jid)
+    ref.write_bytes(b"b")
+    mm = r.approve(res2.approval["approval_id"], "mcp")
+    assert mm.status == "rejected" and provs["aistudio"].calls == []
+    assert r.approve("nope", "mcp").status == "rejected"
+
+
+def test_metered_transient_not_retried(env):
+    r, store, provs, _ = env
+    _exhaust(provs)
+    provs["aistudio"].outcomes = {None: [Transient("timeout"), "ok"]}
+    res = r.run(job(store), approver=lambda a: True)
+    assert res.status == "failed" and res.exit_code == 40
+    assert len(provs["aistudio"].calls) == 1
+    rows = store.spend_rows()
+    assert rows[0]["status"] == "unknown"
+
+
+def test_via_without_metered_ends_held(env):
+    r, store, provs, _ = env
+    provs["flow"].outcomes = {"*": [QuotaExhausted(), QuotaExhausted()]}
+    res = r.run(job(store, kind="image", via="flow"))
+    assert res.status == "held" and res.exit_code == 21
+
+
+def test_metered_unsupported_without_key(env):
+    r, store, provs, _ = env
+    _exhaust(provs)
+    provs["aistudio"].unsupported = "GEMINI_API_KEY 없음"
+    res = r.run(job(store))
+    assert res.status == "held" and res.exit_code == 21 and "GEMINI_API_KEY" in res.detail
