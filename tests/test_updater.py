@@ -122,3 +122,18 @@ def test_manual_rollback_and_unblock(tmp_path):
     assert r["result"] == "rolled-back" and g.version == "0.111.0" and "0.112.0" in u.blocked()
     u.unblock("0.112.0")
     assert "0.112.0" not in u.blocked()
+
+
+def test_deferred_when_gflow_profile_lease_held(tmp_path):
+    import fcntl
+    locks = tmp_path / "locks"
+    locks.mkdir()
+    f = open(locks / "profile_main-abc.lock", "w")
+    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    u, *_ = mk(tmp_path)
+    u.gflow_lock_dir = locks
+    r = u.run()
+    assert r["result"] == "deferred" and "프로필" in r["reason"]
+    fcntl.flock(f, fcntl.LOCK_UN)
+    f.close()
+    assert u.run()["result"] == "updated"

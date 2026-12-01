@@ -48,6 +48,7 @@ class Updater:
         self.http = http or _http()
         self.runner = runner
         self.notify = notify
+        self.gflow_lock_dir = Path.home() / ".local" / "share" / "gflow-cli" / "locks"
 
     # ---- facts --------------------------------------------------------------
     def _gflow(self, *args: str, timeout: float = 120) -> tuple[int, str, str]:
@@ -93,10 +94,29 @@ class Updater:
     def busy(self) -> str | None:
         if self.store.active_count():
             return "gemflow 작업 진행 중"
+        if held := self._held_gflow_leases():
+            return f"gflow 프로필 사용 중: {', '.join(held)}"
         code, out, _ = self.runner(["pgrep", "-af", BUSY_PATTERN], {}, 10)
         if code == 0 and out.strip():
             return "gflow 생성 작업 진행 중"
         return None
+
+    def _held_gflow_leases(self) -> list[str]:
+        import fcntl
+
+        held = []
+        if not self.gflow_lock_dir.is_dir():
+            return held
+        for lock in self.gflow_lock_dir.glob("*.lock"):
+            try:
+                with open(lock, "a") as fh:
+                    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    fcntl.flock(fh, fcntl.LOCK_UN)
+            except BlockingIOError:
+                held.append(lock.stem.rsplit("-", 1)[0])
+            except OSError:
+                continue
+        return held
 
     # ---- actions --------------------------------------------------------------
     def install(self, v: str) -> bool:
