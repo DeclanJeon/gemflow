@@ -119,6 +119,10 @@ class Store:
         r = self._x("SELECT * FROM approvals WHERE id=?", (aid,)).fetchone()
         return dict(r) if r else None
 
+    def latest_approval(self, job_id: str) -> dict | None:
+        r = self._x("SELECT * FROM approvals WHERE job_id=? ORDER BY created_at DESC LIMIT 1", (job_id,)).fetchone()
+        return dict(r) if r else None
+
     def approval_expired(self, a: dict) -> bool:
         return datetime.fromisoformat(a["expires_at"]) <= self.clock()
 
