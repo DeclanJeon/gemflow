@@ -1,0 +1,201 @@
+"""Gemini web (gemini.google.com) generation through a headed system-Chrome session.
+
+Flow per request: new chat -> pick tool (음악/이미지/동영상 만들기) -> optional uploads ->
+type prompt -> submit -> wait for the new model-response to carry a download button or a
+state message -> download the original file(s) -> keep the response text (lyrics etc.).
+"""
+
+from __future__ import annotations
+
+import random
+import time
+from datetime import datetime
+from pathlib import Path
+
+from gemflow.config import Settings
+from gemflow.domain import (
+    AuthRequired,
+    GenRequest,
+    Outcome,
+    Success,
+    Transient,
+    UiDrift,
+    Unsupported,
+)
+from gemflow.providers.gemini_web import browser
+from gemflow.providers.gemini_web.state import classify, config
+
+_LAST_SUBMIT: dict[str, float] = {}
+
+
+def _prompt_text(req: GenRequest) -> str:
+    extra = []
+    if req.aspect:
+        extra.append(f"화면 비율 {req.aspect}")
+    if req.duration and req.kind == "video":
+        extra.append(f"길이 {req.duration}초")
+    if req.kind == "music" and req.clip:
+        extra.append("30초 길이의 짧은 클립")
+    if req.kind == "image" and req.count > 1:
+        extra.append(f"{req.count}장")
+    return req.prompt + (f"\n\n({', '.join(extra)})" if extra else "")
+
+
+class GeminiWebProvider:
+    name = "gemini_web"
+    billing = "subscription"
+
+    def __init__(self, settings: Settings, headless: bool = False) -> None:
+        self.settings = settings
+        self.headless = headless
+
+    def unsupported_reason(self, req: GenRequest) -> str | None:
+        return None
+
+    def estimate(self, req: GenRequest):
+        return None
+
+    def generate(self, req: GenRequest, account: str | None, out_dir: Path) -> Outcome:
+        account = account or self.settings.accounts[0]
+        if not (browser.profile_dir(account) / "Default").exists():
+            return AuthRequired(f"Gemini 웹 프로필 없음 — `gemflow auth login --account {account}` "
+                                f"또는 `gemflow auth import --account {account}`")
+        try:
+            with browser.profile_lock(account, wait_s=600):
+                self._pace(account)
+                return self._run(req, account, out_dir)
+        except browser.ProfileBusy as e:
+            return Unsupported(str(e))
+        except Exception as e:  # noqa: BLE001 - browser failures classify as drift (stop, don't fall through)
+            return UiDrift(f"Gemini 웹 자동화 실패: {type(e).__name__}: {str(e)[:300]}")
+
+    # ------------------------------------------------------------------
+    def _pace(self, account: str) -> None:
+        lo, hi = self.settings.submit_jitter_s
+        last = _LAST_SUBMIT.get(account)
+        if last is not None:
+            wait = random.uniform(lo, hi) - (time.monotonic() - last)
+            if wait > 0:
+                time.sleep(wait)
+
+    def _run(self, req: GenRequest, account: str, out_dir: Path) -> Outcome:
+        from playwright.sync_api import sync_playwright
+
+        cfg = config()
+        ui, tools, dl = cfg["ui"], cfg["tools"], cfg["download"]
+        out_dir.mkdir(parents=True, exist_ok=True)
+        with sync_playwright() as pw:
+            ctx = browser.launch(pw, account, headless=self.headless)
+            try:
+                page = ctx.pages[0] if ctx.pages else ctx.new_page()
+                page.goto(ui["url"], wait_until="domcontentloaded", timeout=60_000)
+                editor = page.locator(ui["prompt_input"]).first
+                try:
+                    editor.wait_for(state="visible", timeout=30_000)
+                except Exception:  # noqa: BLE001
+                    st = classify(page.locator("body").inner_text()[:3000], page.url, datetime.now())
+                    return st or UiDrift("Gemini 입력창을 찾지 못함")
+                time.sleep(browser.jitter(1500))
+                self._choose_tool(page, ui["tools_button"], tools[req.kind])
+                for ref in req.refs:
+                    self._upload(page, ui, Path(ref))
+                editor.click()
+                time.sleep(browser.jitter(400))
+                editor.fill(_prompt_text(req))
+                time.sleep(browser.jitter(800))
+                before = page.locator(ui["response"]).count()
+                page.keyboard.press("Enter")
+                _LAST_SUBMIT[account] = time.monotonic()
+                return self._await_result(page, req, ui, dl, before, out_dir, cfg["timeouts_s"][req.kind])
+            finally:
+                ctx.close()
+
+    def _choose_tool(self, page, tools_button: str, item: str) -> None:
+        page.get_by_role("button", name=tools_button).first.click()
+        time.sleep(browser.jitter(900))
+        entry = page.get_by_role("menuitemcheckbox", name=item)
+        if entry.count() == 0:
+            entry = page.get_by_role("menuitem", name=item)
+        entry.first.click()
+        time.sleep(browser.jitter(900))
+
+    def _upload(self, page, ui: dict, path: Path) -> None:
+        page.get_by_role("button", name=ui["tools_button"]).first.click()
+        time.sleep(browser.jitter(700))
+        with page.expect_file_chooser(timeout=15_000) as fc:
+            page.get_by_role("menuitem", name=ui["upload_item"]).first.click()
+        fc.value.set_files(str(path))
+        time.sleep(browser.jitter(3000))
+
+    def _await_result(self, page, req, ui, dl, before: int, out_dir: Path, timeout_s: int) -> Outcome:
+        deadline = time.monotonic() + timeout_s
+        responses = page.locator(ui["response"])
+        while time.monotonic() < deadline:
+            time.sleep(3)
+            if "accounts.google.com" in page.url:
+                return AuthRequired("세션 만료")
+            if responses.count() <= before:
+                st = self._overlay_state(page)
+                if st:
+                    return st
+                continue
+            resp = responses.last
+            button = resp.get_by_role("button", name=dl[req.kind])
+            if button.count() > 0:
+                time.sleep(browser.jitter(2000))
+                files = self._download(page, resp, req, dl, out_dir)
+                if not files:
+                    return UiDrift("다운로드 버튼은 있으나 파일을 받지 못함")
+                return Success(files=files, text=_clean(resp.inner_text()), meta={"model": f"gemini-web:{req.kind}"})
+            text = resp.inner_text()
+            if _done(resp) and (st := classify(text, page.url, datetime.now()) or self._overlay_state(page)):
+                return st
+            if _done(resp) and text.strip() and not _generating(text):
+                # finished with text only: Gemini declined or answered without generating
+                st = classify(text, page.url, datetime.now())
+                return st or UiDrift(f"생성 결과 없이 응답이 끝남: {text.strip()[:200]}")
+        return Transient(f"{timeout_s}초 안에 결과가 나오지 않음")
+
+    def _overlay_state(self, page) -> Outcome | None:
+        try:
+            txt = page.evaluate(
+                "() => [...document.querySelectorAll('.cdk-overlay-container, mat-snack-bar-container,"
+                " [role=alert], [role=dialog]')].map(e=>e.innerText).join('\\n')")
+        except Exception:  # noqa: BLE001
+            return None
+        return classify(txt, page.url, datetime.now()) if txt.strip() else None
+
+    def _download(self, page, resp, req, dl, out_dir: Path) -> list[Path]:
+        files: list[Path] = []
+        buttons = resp.get_by_role("button", name=dl[req.kind])
+        n = buttons.count() if req.kind == "image" else 1
+        for i in range(n):
+            with page.expect_download(timeout=180_000) as di:
+                buttons.nth(i).click()
+                if req.kind == "music":
+                    time.sleep(browser.jitter(1200))
+                    page.get_by_role("menuitem", name=dl["music_menu_item"]).first.click()
+            d = di.value
+            dest = out_dir / f"gemini_{i}_{d.suggested_filename}"
+            d.save_as(dest)
+            files.append(dest)
+            time.sleep(browser.jitter(1200))
+        return files
+
+
+def _clean(text: str) -> str:
+    t = text.strip()
+    return t.removeprefix("Gemini의 응답").strip()
+
+
+def _done(resp) -> bool:
+    # the response footer (copy / more options) appears once streaming has finished
+    try:
+        return resp.get_by_role("button", name="옵션 더보기").count() > 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _generating(text: str) -> bool:
+    low = text.lower()
+    return any(k in low for k in ("생성 중", "만드는 중", "generating", "creating"))

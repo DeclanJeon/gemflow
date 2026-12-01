@@ -1,0 +1,35 @@
+# Gemini web UI hooks (recon 2026-12-02, ko-KR UI, Ultra account). Edit here when the UI changes.
+[ui]
+url = "https://gemini.google.com/app"
+prompt_input = "div.ql-editor[contenteditable='true']"
+tools_button = "업로드 및 도구"          # button aria-label
+upload_item = "파일 업로드"              # menuitem text
+response = "model-response"
+new_chat = "새 채팅"                     # link aria-label
+account_link_prefix = "Google 계정:"      # sidebar footer aria-label "Google 계정: Name(email)"
+
+[tools]                                   # menuitemcheckbox text under tools_button
+music = "음악 만들기"
+image = "이미지 만들기"
+video = "동영상 만들기"
+
+[download]                                # button aria-label (substring) inside the latest model-response
+music = "트랙 다운로드"
+music_menu_item = "오디오만"              # menu shown after the music download button
+image = "원본 크기 이미지 다운로드"
+video = "다운로드"
+
+[timeouts_s]
+music = 420
+image = 240
+video = 900
+
+# Lower-cased substrings matched against the latest response / dialogs / snackbars only.
+[states]
+quota = ["한도에 도달", "사용량 한도", "한도를 초과", "한도가 초과", "limit reached", "reached your limit",
+         "usage limit", "quota", "더 이상 생성할 수 없", "내일 다시", "can't create more", "try again later",
+         "나중에 다시 시도"]
+auth = ["로그인", "sign in to continue", "choose an account", "계정 선택"]
+blocked = ["unusual activity", "비정상적인 활동", "로봇이 아닙니다", "not a robot", "captcha", "자동화된 쿼리"]
+refused = ["만들 수 없습니다", "생성할 수 없습니다", "도와드릴 수 없", "can't help with", "can't create",
+           "정책", "policy", "안전 가이드라인"]
