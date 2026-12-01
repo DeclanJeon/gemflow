@@ -1,0 +1,188 @@
+"""SQLite state: jobs, attempts, approvals, spend, quota, account blocks, meta."""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from gemflow.domain import Estimate, GenRequest
+
+ACTIVE = ("queued", "running", "needs_approval")
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+  id TEXT PRIMARY KEY, kind TEXT, digest TEXT, request TEXT, via TEXT, account TEXT,
+  status TEXT, route TEXT, files TEXT, text TEXT, detail TEXT, exit_code INTEGER,
+  created_at TEXT, updated_at TEXT);
+CREATE INDEX IF NOT EXISTS jobs_digest ON jobs(digest, status);
+CREATE TABLE IF NOT EXISTS attempts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT, route TEXT, outcome TEXT,
+  detail TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS approvals (
+  id TEXT PRIMARY KEY, job_id TEXT, digest TEXT, route TEXT, model TEXT,
+  usd_low REAL, usd_high REAL, note TEXT, created_at TEXT, expires_at TEXT,
+  used_at TEXT, method TEXT);
+CREATE TABLE IF NOT EXISTS spend (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT, approval_id TEXT, model TEXT,
+  usd REAL, status TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS quota (route TEXT PRIMARY KEY, until TEXT, detail TEXT);
+CREATE TABLE IF NOT EXISTS blocks (account TEXT PRIMARY KEY, reason TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+"""
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class Store:
+    def __init__(self, path: Path, clock: Callable[[], datetime] = _utcnow) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = path
+        self.clock = clock
+        self._lock = threading.RLock()
+        self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self._db.row_factory = sqlite3.Row
+        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute("PRAGMA busy_timeout=5000")
+        self._db.executescript(_SCHEMA)
+
+    def _now(self) -> str:
+        return self.clock().isoformat()
+
+    def _x(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
+        with self._lock:
+            return self._db.execute(sql, args)
+
+    # ---- jobs -------------------------------------------------------------
+    def create_job(self, req: GenRequest, via: str | None, account: str | None) -> str:
+        jid = uuid.uuid4().hex
+        now = self._now()
+        self._x(
+            "INSERT INTO jobs(id,kind,digest,request,via,account,status,created_at,updated_at)"
+            " VALUES(?,?,?,?,?,?,?,?,?)",
+            (jid, req.kind, req.digest(), req.to_json(), via, account, "queued", now, now),
+        )
+        return jid
+
+    def get_job(self, jid: str) -> dict | None:
+        r = self._x("SELECT * FROM jobs WHERE id=? OR id LIKE ?", (jid, f"{jid}%")).fetchall()
+        return dict(r[0]) if len(r) == 1 else None
+
+    def set_job(self, jid: str, **fields) -> None:
+        fields["updated_at"] = self._now()
+        cols = ",".join(f"{k}=?" for k in fields)
+        self._x(f"UPDATE jobs SET {cols} WHERE id=?", (*fields.values(), jid))
+
+    def list_jobs(self, limit: int = 20) -> list[dict]:
+        rows = self._x("SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,))
+        return [dict(r) for r in rows.fetchall()]
+
+    def find_active(self, digest: str) -> str | None:
+        q = f"SELECT id FROM jobs WHERE digest=? AND status IN ({','.join('?' * len(ACTIVE))})"
+        r = self._x(q + " ORDER BY created_at DESC", (digest, *ACTIVE)).fetchone()
+        return r["id"] if r else None
+
+    def active_count(self) -> int:
+        q = f"SELECT COUNT(*) c FROM jobs WHERE status IN ('queued','running')"
+        return self._x(q).fetchone()["c"]
+
+    def add_attempt(self, job_id: str, route: str, outcome: str, detail: str = "") -> None:
+        self._x(
+            "INSERT INTO attempts(job_id,route,outcome,detail,at) VALUES(?,?,?,?,?)",
+            (job_id, route, outcome, detail, self._now()),
+        )
+
+    def attempts(self, job_id: str) -> list[dict]:
+        rows = self._x("SELECT route,outcome,detail,at FROM attempts WHERE job_id=? ORDER BY id", (job_id,))
+        return [dict(r) for r in rows.fetchall()]
+
+    # ---- approvals --------------------------------------------------------
+    def create_approval(
+        self, job_id: str, digest: str, route: str, model: str, est: Estimate, ttl_s: int
+    ) -> str:
+        aid = uuid.uuid4().hex[:12]
+        now = self.clock()
+        self._x(
+            "INSERT INTO approvals(id,job_id,digest,route,model,usd_low,usd_high,note,created_at,expires_at)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (aid, job_id, digest, route, model, est.usd_low, est.usd_high, est.note,
+             now.isoformat(), (now + timedelta(seconds=ttl_s)).isoformat()),
+        )
+        return aid
+
+    def get_approval(self, aid: str) -> dict | None:
+        r = self._x("SELECT * FROM approvals WHERE id=?", (aid,)).fetchone()
+        return dict(r) if r else None
+
+    def approval_expired(self, a: dict) -> bool:
+        return datetime.fromisoformat(a["expires_at"]) <= self.clock()
+
+    def consume_approval(self, aid: str, method: str) -> bool:
+        with self._lock:
+            cur = self._db.execute(
+                "UPDATE approvals SET used_at=?, method=? WHERE id=? AND used_at IS NULL AND expires_at>?",
+                (self._now(), method, aid, self._now()),
+            )
+            return cur.rowcount == 1
+
+    # ---- spend ------------------------------------------------------------
+    def add_spend(self, job_id: str, approval_id: str | None, model: str, usd: float, status: str) -> None:
+        self._x(
+            "INSERT INTO spend(job_id,approval_id,model,usd,status,at) VALUES(?,?,?,?,?,?)",
+            (job_id, approval_id, model, usd, status, self._now()),
+        )
+
+    def month_spend(self) -> float:
+        prefix = self.clock().strftime("%Y-%m")
+        r = self._x("SELECT COALESCE(SUM(usd),0) s FROM spend WHERE at LIKE ?", (f"{prefix}%",)).fetchone()
+        return float(r["s"])
+
+    def spend_rows(self, limit: int = 50) -> list[dict]:
+        return [dict(r) for r in self._x("SELECT * FROM spend ORDER BY id DESC LIMIT ?", (limit,)).fetchall()]
+
+    # ---- quota ------------------------------------------------------------
+    def set_quota_exhausted(self, route: str, until: datetime, detail: str = "") -> None:
+        self._x("INSERT OR REPLACE INTO quota(route,until,detail) VALUES(?,?,?)", (route, until.isoformat(), detail))
+
+    def quota_blocked_until(self, route: str) -> datetime | None:
+        r = self._x("SELECT until FROM quota WHERE route=?", (route,)).fetchone()
+        if not r:
+            return None
+        until = datetime.fromisoformat(r["until"])
+        return until if until > self.clock() else None
+
+    def quota_rows(self) -> list[dict]:
+        return [dict(r) for r in self._x("SELECT * FROM quota").fetchall()]
+
+    def clear_quota(self, route: str | None = None) -> None:
+        if route:
+            self._x("DELETE FROM quota WHERE route=?", (route,))
+        else:
+            self._x("DELETE FROM quota")
+
+    # ---- account blocks ---------------------------------------------------
+    def block_account(self, account: str, reason: str) -> None:
+        self._x("INSERT OR REPLACE INTO blocks(account,reason,at) VALUES(?,?,?)", (account, reason, self._now()))
+
+    def account_blocked(self, account: str) -> str | None:
+        r = self._x("SELECT reason FROM blocks WHERE account=?", (account,)).fetchone()
+        return r["reason"] if r else None
+
+    def unblock_account(self, account: str) -> None:
+        self._x("DELETE FROM blocks WHERE account=?", (account,))
+
+    def block_rows(self) -> list[dict]:
+        return [dict(r) for r in self._x("SELECT * FROM blocks").fetchall()]
+
+    # ---- meta -------------------------------------------------------------
+    def meta_get(self, key: str) -> str | None:
+        r = self._x("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return r["value"] if r else None
+
+    def meta_set(self, key: str, value: str) -> None:
+        self._x("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (key, value))
