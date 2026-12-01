@@ -78,8 +78,11 @@ def jitter(base_ms: float) -> float:
 def launch(pw, account: str, headless: bool = False):
     pdir = profile_dir(account)
     pdir.mkdir(parents=True, exist_ok=True)
+    # /tmp is a RAM-backed, quota-limited tmpfs shared with other agents: keep Chrome's temp files in $HOME.
+    tmp = paths.ensure(paths.data_dir() / "tmp")
     ctx = pw.chromium.launch_persistent_context(
         str(pdir),
+        env={**os.environ, "TMPDIR": str(tmp)},
         channel="chrome",
         headless=headless,
         viewport=VIEWPORT,

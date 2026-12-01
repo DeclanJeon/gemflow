@@ -27,10 +27,8 @@ from gemflow.providers.gemini_web.state import classify, config
 
 def _prompt_text(req: GenRequest) -> str:
     extra = []
-    if req.aspect:
-        extra.append(f"화면 비율 {req.aspect}")
-    if req.duration and req.kind == "video":
-        extra.append(f"길이 {req.duration}초")
+    if req.kind == "image" and req.aspect:
+        extra.append(f"화면 비율 {req.aspect}")  # video aspect/duration are set via the tool's chips
     if req.kind == "music" and req.clip:
         extra.append("30초 길이의 짧은 클립")
     if req.kind == "image" and req.count > 1:
@@ -47,6 +45,8 @@ class GeminiWebProvider:
         self.headless = headless
 
     def unsupported_reason(self, req: GenRequest) -> str | None:
+        if req.kind == "video" and req.duration is not None and str(req.duration) not in config()["video_ui"]["durations"]:
+            return f"Gemini 웹 영상 길이는 {', '.join(config()['video_ui']['durations'])}초만 선택 가능"
         return None
 
     def estimate(self, req: GenRequest):
@@ -92,6 +92,9 @@ class GeminiWebProvider:
                     return st or UiDrift("Gemini 입력창을 찾지 못함")
                 time.sleep(browser.jitter(1500))
                 self._choose_tool(page, ui["tools_button"], tools[req.kind])
+                self._dismiss_onboarding(page)
+                if req.kind == "video":
+                    self._video_options(page, req)
                 for ref in req.refs:
                     self._upload(page, ui, Path(ref))
                 editor.click()
@@ -107,12 +110,34 @@ class GeminiWebProvider:
 
     def _choose_tool(self, page, tools_button: str, item: str) -> None:
         page.get_by_role("button", name=tools_button).first.click()
+        # the menu renders asynchronously: wait for the entry (either role) instead of counting once
+        entry = page.get_by_role("menuitemcheckbox", name=item).or_(page.get_by_role("menuitem", name=item)).first
+        entry.wait_for(state="visible", timeout=15_000)
+        time.sleep(browser.jitter(600))
+        entry.click()
         time.sleep(browser.jitter(900))
-        entry = page.get_by_role("menuitemcheckbox", name=item)
-        if entry.count() == 0:
-            entry = page.get_by_role("menuitem", name=item)
-        entry.first.click()
-        time.sleep(browser.jitter(900))
+
+    def _dismiss_onboarding(self, page) -> None:
+        btn = page.get_by_role("button", name=config()["video_ui"]["onboarding_button"])
+        try:
+            btn.first.wait_for(state="visible", timeout=3_000)
+        except Exception:  # noqa: BLE001 - no dialog this time
+            return
+        btn.first.click()
+        time.sleep(browser.jitter(1200))
+
+    def _video_options(self, page, req: GenRequest) -> None:
+        v = config()["video_ui"]
+        for chip, items, key in ((v["duration_chip"], v["durations"], str(req.duration) if req.duration else None),
+                                 (v["aspect_chip"], v["aspects"], req.aspect)):
+            if key is None:
+                continue
+            page.get_by_role("button", name=re.compile(chip)).first.click()
+            entry = page.get_by_role("menuitemradio", name=items[key]).first
+            entry.wait_for(state="visible", timeout=10_000)
+            time.sleep(browser.jitter(500))
+            entry.click()
+            time.sleep(browser.jitter(700))
 
     def _upload(self, page, ui: dict, path: Path) -> None:
         page.get_by_role("button", name=ui["tools_button"]).first.click()

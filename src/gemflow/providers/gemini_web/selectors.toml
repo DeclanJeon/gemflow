@@ -41,3 +41,11 @@ refused = ["만들 수 없습니다", "생성할 수 없습니다", "도와드�
            "i can't create", "안전 가이드라인", "safety guidelines"]
 error = ["문제가 발생했습니다", "오류가 발생했습니다", "something went wrong", "다시 시도해 주세요",
          "try again later", "please try again"]
+
+# Video tool options (recon 2026-12-02). The tool shows a one-time onboarding dialog and then chips.
+[video_ui]
+onboarding_button = "사용해 보기"
+duration_chip = "^시간"                    # regex on button aria-label ("시간, 10초")
+aspect_chip = "^가로세로 비율"
+durations = { "10" = "10초", "15" = "15초" }          # only these exist in the UI
+aspects = { "16:9" = "가로 모드(16:9)", "9:16" = "세로 모드(9:16)" }
