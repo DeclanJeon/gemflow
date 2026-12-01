@@ -118,7 +118,7 @@ def classify(returncode: int, stdout: str) -> Outcome | None:
         return UiDrift(f"{detail} (charged: {charged} — `gflow data list`로 확인)")
     if not err and data.get("status") == "fail":
         return UiDrift(f"{detail} (charged: {charged or '?'})")
-    return _make(cls, f"[{slug}] {detail}")
+    return _make(cls, f"[{slug}] {detail}" + (f" (charged: {charged})" if charged else ""))
 
 
 class FlowProvider:
@@ -196,5 +196,6 @@ class FlowProvider:
             return UiDrift("gflow 성공 보고했지만 결과 파일 없음")
         meta = {"model": data.get("model") or (data.get("request") or {}).get("model"),
                 "gflow_route": data.get("route"), "warnings": data.get("warnings", []),
-                "quoted_credits": data.get("quoted_credits"), "project_id": data.get("project_id")}
+                "quoted_credits": data.get("quoted_credits"), "project_id": data.get("project_id"),
+                "charged": data.get("charged")}
         return Success(files=files, meta=meta)

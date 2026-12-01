@@ -47,6 +47,29 @@ def profile_lock(account: str, wait_s: float = 0) -> Iterator[None]:
         fh.close()
 
 
+def _pace_file(account: str) -> Path:
+    return paths.ensure(paths.state_dir() / "pace") / f"gemini-{account}.ts"
+
+
+def pace(account: str, lo: float, hi: float, state: Path | None = None, now=time.time, sleep=time.sleep,
+         rand=random.uniform) -> float:
+    """Sleep so consecutive submits from ANY process are >= a random lo..hi apart. Returns seconds slept."""
+    f = state or _pace_file(account)
+    try:
+        last = float(f.read_text())
+    except (OSError, ValueError):
+        return 0.0
+    wait = rand(lo, hi) - (now() - last)
+    if wait > 0:
+        sleep(wait)
+        return wait
+    return 0.0
+
+
+def mark_submit(account: str, state: Path | None = None, now=time.time) -> None:
+    (state or _pace_file(account)).write_text(str(now()))
+
+
 def jitter(base_ms: float) -> float:
     """±25% around base, in seconds."""
     return base_ms * random.uniform(0.75, 1.25) / 1000

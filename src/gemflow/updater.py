@@ -14,6 +14,7 @@ from pathlib import Path
 
 from gemflow import paths
 from gemflow.config import Settings
+from gemflow.gate import GateBusy, update_window
 from gemflow.providers.flow import CONTRACT, Runner, gflow_env, subprocess_runner
 from gemflow.store import Store
 
@@ -184,6 +185,13 @@ class Updater:
             return {"result": "waiting-pypi", "installed": cur, "latest": latest}
         if reason := self.busy():
             return {"result": "deferred", "reason": reason, "installed": cur, "latest": latest}
+        try:
+            with update_window():
+                return self._update(cur, latest)
+        except GateBusy as e:
+            return {"result": "deferred", "reason": str(e), "installed": cur, "latest": latest}
+
+    def _update(self, cur: str, latest: str) -> dict:
         if not self.install(latest):
             self.notify(f"gflow {latest} 설치 실패 — {cur} 유지")
             return {"result": "install-failed", "installed": cur, "latest": latest}

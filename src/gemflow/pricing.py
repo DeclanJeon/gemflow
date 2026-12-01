@@ -16,10 +16,14 @@ DEFAULTS: dict[str, dict] = {
     "lyria-3.5": {"low": 0.08, "high": 0.08, "per": "request"},
     "lyria-3-pro-preview": {"low": 0.08, "high": 0.08, "per": "request"},
     "lyria-3-clip-preview": {"low": 0.04, "high": 0.04, "per": "request"},
-    "gemini-nano-banana-2.1": {"low": 0.067, "high": 0.151, "per": "count"},
-    "gemini-3.1-flash-image": {"low": 0.067, "high": 0.151, "per": "count"},
-    "gemini-3-pro-image": {"low": 0.134, "high": 0.24, "per": "count"},
-    "gemini-omni-1.2-flash": {"low": 0.023, "high": 0.07, "per": "second"},
+    "gemini-nano-banana-2.1": {"low": 0.0336, "high": 0.113, "per": "count",
+                               "tokens": {"in": 1.5, "text": 7.5, "image": 30.0}},
+    "gemini-3.1-flash-image": {"low": 0.067, "high": 0.151, "per": "count",
+                               "tokens": {"in": 0.5, "text": 3.0, "image": 60.0}},
+    "gemini-3-pro-image": {"low": 0.134, "high": 0.24, "per": "count",
+                           "tokens": {"in": 2.0, "text": 12.0, "image": 120.0}},
+    "gemini-omni-1.2-flash": {"low": 0.023, "high": 0.07, "per": "second",
+                              "tokens": {"in": 1.5, "text": 9.0, "video": 12.0}},
 }
 DEFAULT_VIDEO_SECONDS = 10
 
@@ -33,10 +37,32 @@ def _table() -> dict[str, dict]:
     return t
 
 
+def actual_cost(model: str, usage: dict | None) -> float | None:
+    """USD from the API's usage block (per 1M-token rates), flat price for per-request models.
+
+    ``None`` when we cannot compute it (unknown model, or no usable usage block).
+    """
+    row = _table().get(model)
+    if row is None:
+        return None
+    if row.get("per") == "request":
+        return float(row["high"])
+    rates = row.get("tokens")
+    if not rates or not isinstance(usage, dict):
+        return None
+    outs = usage.get("output_tokens_by_modality") or []
+    if not outs and "total_output_tokens" not in usage:
+        return None
+    cost = float(usage.get("total_input_tokens") or 0) * rates.get("in", 0)
+    for o in outs:
+        cost += float(o.get("tokens") or 0) * rates.get(str(o.get("modality")), rates.get("text", 0))
+    return round(cost / 1e6, 6)
+
+
 def estimate(model: str, req: GenRequest) -> Estimate:
     row = _table().get(model)
     if row is None:
-        return Estimate(0.0, 0.0, model, note="가격 정보 없음 (pricing.toml에 추가 필요)")
+        return Estimate(0.0, 0.0, model, note="가격 정보 없음 (pricing.toml에 추가 필요)", known=False)
     per = row.get("per", "request")
     mult = 1.0
     if per == "count":

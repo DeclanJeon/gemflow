@@ -7,6 +7,7 @@ upload_item = "파일 업로드"              # menuitem text
 response = "model-response"
 new_chat = "새 채팅"                     # link aria-label
 account_link_prefix = "Google 계정:"      # sidebar footer aria-label "Google 계정: Name(email)"
+done_marker = "옵션 더보기"              # button in a model-response footer once streaming has finished
 
 [tools]                                   # menuitemcheckbox text under tools_button
 music = "음악 만들기"
@@ -17,7 +18,10 @@ video = "동영상 만들기"
 music = "트랙 다운로드"
 music_menu_item = "오디오만"              # menu shown after the music download button
 image = "원본 크기 이미지 다운로드"
-video = "다운로드"
+video = "다운로드"                        # legacy substring (kept for reference)
+# Regex for the video download button. Must NOT match the track ("트랙 다운로드") or
+# image ("이미지 다운로드") buttons: the response must also contain a <video> and no audio track button.
+video_pattern = "^(?!.*(트랙|이미지|image|track)).*(동영상|영상|video|다운로드|download)"
 
 [timeouts_s]
 music = 420

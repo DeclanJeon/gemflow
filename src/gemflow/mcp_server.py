@@ -47,6 +47,7 @@ def _out(res) -> str:
 
 
 async def _submit(req: GenRequest, via: str | None, account: str | None) -> str:
+    req.validate()  # ValueError -> MCP error result, nothing is spent
     svc = _service()
     res = await asyncio.to_thread(svc.submit_background, req, via, account, svc.settings.mcp_wait_s)
     return _out(res)

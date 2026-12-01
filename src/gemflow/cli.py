@@ -42,6 +42,10 @@ def _emit(res: JobResult, as_json: bool) -> None:
 
 
 def _run(req: GenRequest, via, account, as_json) -> None:
+    try:
+        req.validate()
+    except ValueError as e:
+        raise click.UsageError(str(e)) from None
     svc = _service()
     approver = _tty_approver if (sys.stdin.isatty() and not as_json) else None
     _emit(svc.submit(req, via=via, account=account, approver=approver), as_json)

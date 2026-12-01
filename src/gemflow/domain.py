@@ -24,6 +24,19 @@ class GenRequest:
     clip: bool = False
     pro: bool = False
 
+    def validate(self) -> None:
+        if not self.prompt.strip():
+            raise ValueError("프롬프트가 비어 있음")
+        if not 1 <= self.count <= 4:
+            raise ValueError("count는 1~4")
+        if self.duration is not None and not 3 <= self.duration <= 15:
+            raise ValueError("duration은 3~15초")
+        allowed = {"image": {"9:16", "16:9", "1:1", "4:3", "3:4"}, "video": {"9:16", "16:9"}}
+        if self.aspect and self.kind in allowed and self.aspect not in allowed[self.kind]:
+            raise ValueError(f"{self.kind} 비율 미지원: {self.aspect} (가능: {', '.join(sorted(allowed[self.kind]))})")
+        if self.aspect and self.kind == "music":
+            raise ValueError("음악에는 aspect 없음")
+
     def to_json(self) -> str:
         d = asdict(self)
         d["refs"] = list(self.refs)
@@ -60,8 +73,11 @@ class Estimate:
     usd_high: float
     model: str
     note: str = ""
+    known: bool = True
 
     def label(self) -> str:
+        if not self.known:
+            return "알 수 없음 (가격 정보 없음)"
         if abs(self.usd_high - self.usd_low) < 1e-9:
             return f"${self.usd_high:.2f}"
         return f"${self.usd_low:.2f}~{self.usd_high:.2f}"
@@ -111,6 +127,7 @@ class ContentRefused:
 @dataclass
 class Transient:
     detail: str
+    retryable: bool = True
 
 
 Outcome = (

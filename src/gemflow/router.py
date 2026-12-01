@@ -16,7 +16,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from gemflow import artifacts, paths
+from gemflow import artifacts, paths, pricing
+from gemflow.gate import GateBusy, job_gate
 from gemflow.config import Settings
 from gemflow.domain import (
     AuthRequired,
@@ -33,6 +34,10 @@ from gemflow.domain import (
     Unsupported,
 )
 from gemflow.store import Store
+
+
+def via_default(via: str | None) -> bool:
+    return via in (None, "gemini_web", "flow")
 
 
 def update_hint(store: Store) -> str | None:
@@ -83,9 +88,20 @@ class Router:
         return routes
 
     # ---- execution --------------------------------------------------------
+    def _quota_key(self, route: Route, kind: str) -> str:
+        # Flow meters video (credits) and images (daily quota) separately; Gemini web shares one limit.
+        return f"{route.key}:{kind}" if route.provider == "flow" else route.key
+
+    def _gated(self, job_id: str, fn):
+        try:
+            with job_gate(self.settings.gate_wait_s):
+                return fn()
+        except GateBusy as e:
+            return self._finish(job_id, "failed", "transient", None, detail=f"{e} — 잠시 후 다시 시도")
+
     def run(self, job_id: str, approver: Approver | None = None) -> JobResult:
         try:
-            return self._run(job_id, approver)
+            return self._gated(job_id, lambda: self._run(job_id, approver))
         except BaseException as e:
             if (self.store.get_job(job_id) or {}).get("status") in ("running", "queued"):
                 self.store.set_job(job_id, status="failed", exit_code=1,
@@ -97,19 +113,25 @@ class Router:
         req = GenRequest.from_json(job["request"])
         self.store.set_job(job_id, status="running")
         blocked_seen = False
+        usable = 0  # subscription routes that were not skipped for an account block
         notes: list[str] = []
         for route in self.plan(req, job["via"], job["account"]):
             prov = self.providers.get(route.provider)
             if prov is None:
                 continue
             if prov.billing == "metered":
+                if blocked_seen and usable == 0 and via_default(job["via"]):
+                    return self._fail(job_id, None, "blocked",
+                                      "모든 계정이 차단됨 — 확인 후 `gemflow unblock <계정>`: " + "; ".join(notes))
                 return self._metered_gate(job_id, req, route, prov, approver, notes)
             if reason := self.store.account_blocked(route.account):
                 self.store.add_attempt(job_id, route.key, "skipped", f"계정 차단: {reason}")
                 blocked_seen = True
                 notes.append(f"{route.key}: 계정 차단")
                 continue
-            if until := self.store.quota_blocked_until(route.key):
+            usable += 1
+            qkey = self._quota_key(route, req.kind)
+            if until := self.store.quota_blocked_until(qkey):
                 self.store.add_attempt(job_id, route.key, "skipped", f"한도 소진(회복 예상 {until.isoformat()})")
                 notes.append(f"{route.key}: 한도 소진")
                 continue
@@ -123,13 +145,14 @@ class Router:
                     return self._succeed(job_id, req, route, prov, out, None, None)
                 case QuotaExhausted():
                     until = out.reset_at or self._now() + timedelta(hours=self.settings.quota_retry_hours)
-                    self.store.set_quota_exhausted(route.key, until, out.detail)
+                    self.store.set_quota_exhausted(qkey, until, out.detail)
                     notes.append(f"{route.key}: 한도 소진")
                 case Unsupported():
                     notes.append(f"{route.key}: {out.reason}")
                 case Blocked():
                     self.store.block_account(route.account or route.key, out.reason)
                     blocked_seen = True
+                    usable -= 1
                     notes.append(f"{route.key}: 차단됨 — `gemflow unblock {route.account}`로 해제")
                 case AuthRequired():
                     return self._fail(job_id, route, "auth",
@@ -168,7 +191,8 @@ class Router:
             return JobResult(jid, "rejected", EXIT["usage"], detail="승인을 사용할 수 없음 (이미 처리 중이거나 대체됨)")
         route = Route(a["route"])
         try:
-            return self._metered_call(jid, req, route, self.providers[route.provider], self.store.get_approval(approval_id))
+            return self._gated(jid, lambda: self._metered_call(
+                jid, req, route, self.providers[route.provider], self.store.get_approval(approval_id)))
         except BaseException as e:
             self.store.set_job(jid, status="failed", exit_code=1, detail=f"중단됨: {type(e).__name__}"[:300])
             raise
@@ -188,7 +212,7 @@ class Router:
             except Exception as e:  # noqa: BLE001 - providers should not raise; treat as drift
                 out = UiDrift(f"공급자 예외: {type(e).__name__}: {e}")
             self.store.add_attempt(job_id, route.key, type(out).__name__, _detail(out))
-            if not isinstance(out, Transient) or attempt == retries:
+            if not isinstance(out, Transient) or attempt == retries or not out.retryable:
                 return out
         return out
 
@@ -220,7 +244,9 @@ class Router:
             self.store.add_spend(job_id, a["id"], a["model"], a["usd_high"], "unknown")
             raise
         if isinstance(out, Success):
-            return self._succeed(job_id, req, route, prov, out, a, a["usd_high"])
+            actual = pricing.actual_cost(out.meta.get("model") or a["model"], out.meta.get("usage"))
+            return self._succeed(job_id, req, route, prov, out, a, actual if actual is not None else a["usd_high"],
+                                 actual is not None)
         if not isinstance(out, Unsupported):
             # the call was made under a consumed approval; we cannot prove it was not billed
             self.store.add_spend(job_id, a["id"], a["model"], a["usd_high"], "unknown")
@@ -232,13 +258,14 @@ class Router:
             return self._finish(job_id, "held", "held", route, detail=f"API 한도: {_detail(out)}")
         return self._fail(job_id, route, kind, f"API: {_detail(out)}")
 
-    def _succeed(self, job_id, req, route, prov, out: Success, approval, usd) -> JobResult:
+    def _succeed(self, job_id, req, route, prov, out: Success, approval, usd, is_actual=False) -> JobResult:
         out_dir = self.settings.output_dir / req.kind / self._now().astimezone().strftime("%Y-%m-%d")
         sidecar = {
             "job_id": job_id, "kind": req.kind, "prompt": req.prompt, "refs": list(req.refs),
             "provider": route.provider, "account": route.account, "route": route.key,
             "billing": prov.billing, "model": out.meta.get("model"),
-            "cost_usd": usd, "cost_status": "estimated" if usd is not None else "subscription",
+            "cost_usd": usd,
+            "cost_status": ("actual" if is_actual else "estimated") if usd is not None else "subscription",
             "approval_id": approval["id"] if approval else None,
             "approval_method": approval["method"] if approval else None,
             "text": out.text, "meta": out.meta, "created_at": self._now().isoformat(),
@@ -246,7 +273,8 @@ class Router:
         }
         saved = artifacts.save(out_dir, job_id, route.provider, out.files, sidecar)
         if usd is not None:
-            self.store.add_spend(job_id, approval["id"], approval["model"], usd, "estimated")
+            self.store.add_spend(job_id, approval["id"], approval["model"], usd,
+                                 "actual" if is_actual else "estimated")
         shutil.rmtree(self._tmp(job_id), ignore_errors=True)
         files = [str(p) for p in saved]
         self.store.set_job(job_id, status="succeeded", route=route.key, files=json.dumps(files),

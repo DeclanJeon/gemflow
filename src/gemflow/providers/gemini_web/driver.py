@@ -7,7 +7,7 @@ state message -> download the original file(s) -> keep the response text (lyrics
 
 from __future__ import annotations
 
-import random
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -24,9 +24,6 @@ from gemflow.domain import (
 )
 from gemflow.providers.gemini_web import browser
 from gemflow.providers.gemini_web.state import classify, config
-
-_LAST_SUBMIT: dict[str, float] = {}
-
 
 def _prompt_text(req: GenRequest) -> str:
     extra = []
@@ -72,11 +69,7 @@ class GeminiWebProvider:
     # ------------------------------------------------------------------
     def _pace(self, account: str) -> None:
         lo, hi = self.settings.submit_jitter_s
-        last = _LAST_SUBMIT.get(account)
-        if last is not None:
-            wait = random.uniform(lo, hi) - (time.monotonic() - last)
-            if wait > 0:
-                time.sleep(wait)
+        browser.pace(account, lo, hi)
 
     def _run(self, req: GenRequest, account: str, out_dir: Path) -> Outcome:
         from playwright.sync_api import sync_playwright
@@ -107,7 +100,7 @@ class GeminiWebProvider:
                 time.sleep(browser.jitter(800))
                 before = page.locator(ui["response"]).count()
                 page.keyboard.press("Enter")
-                _LAST_SUBMIT[account] = time.monotonic()
+                browser.mark_submit(account)
                 return self._await_result(page, req, ui, dl, before, out_dir, cfg["timeouts_s"][req.kind])
             finally:
                 ctx.close()
@@ -142,7 +135,7 @@ class GeminiWebProvider:
                     return st
                 continue
             resp = responses.last
-            button = resp.get_by_role("button", name=dl[req.kind])
+            button = _download_button(resp, req.kind, dl)
             if button.count() > 0:
                 time.sleep(browser.jitter(2000))
                 files = self._download(page, resp, req, dl, out_dir)
@@ -156,7 +149,7 @@ class GeminiWebProvider:
                 # finished with text only: Gemini declined or answered without generating
                 st = classify(text, page.url, _now())
                 return st or UiDrift(f"생성 결과 없이 응답이 끝남: {text.strip()[:200]}")
-        return Transient(f"{timeout_s}초 안에 결과가 나오지 않음")
+        return timeout_outcome(timeout_s)
 
     def _overlay_state(self, page) -> Outcome | None:
         try:
@@ -169,7 +162,7 @@ class GeminiWebProvider:
 
     def _download(self, page, resp, req, dl, out_dir: Path) -> list[Path]:
         files: list[Path] = []
-        buttons = resp.get_by_role("button", name=dl[req.kind])
+        buttons = _download_button(resp, req.kind, dl)
         n = buttons.count() if req.kind == "image" else 1
         for i in range(n):
             with page.expect_download(timeout=180_000) as di:
@@ -178,6 +171,8 @@ class GeminiWebProvider:
                     time.sleep(browser.jitter(1200))
                     page.get_by_role("menuitem", name=dl["music_menu_item"]).first.click()
             d = di.value
+            if bad := check_download(req.kind, d.suggested_filename):
+                raise RuntimeError(bad)
             dest = out_dir / f"gemini_{i}_{d.suggested_filename}"
             d.save_as(dest)
             files.append(dest)
@@ -194,10 +189,36 @@ def _clean(text: str) -> str:
     return t.removeprefix("Gemini의 응답").strip()
 
 
+_EXT = {"music": {".mp3", ".wav", ".m4a"}, "image": {".png", ".jpg", ".jpeg", ".webp"}, "video": {".mp4", ".mov", ".webm"}}
+
+
+def check_download(kind: str, filename: str) -> str | None:
+    """None if the downloaded file looks like ``kind``; else a reason (wrong button was clicked)."""
+    ext = Path(filename).suffix.lower()
+    if ext in _EXT[kind]:
+        return None
+    return f"{kind} 대신 다른 파일이 받아짐: {filename} (기대 확장자: {', '.join(sorted(_EXT[kind]))})"
+
+
+def timeout_outcome(timeout_s: int) -> Transient:
+    # Do not resubmit: the first generation may still be running and would spend quota twice.
+    return Transient(f"{timeout_s}초 안에 결과가 나오지 않음 (생성이 계속 진행 중일 수 있어 재시도하지 않음)",
+                     retryable=False)
+
+
+def _download_button(resp, kind: str, dl: dict):
+    if kind == "video":
+        # a real video response has a <video>; the audio-track and image buttons must not match
+        if resp.locator("video").count() == 0 or resp.get_by_role("button", name=dl["music"]).count() > 0:
+            return resp.get_by_role("button", name="__none__")
+        return resp.get_by_role("button", name=re.compile(dl["video_pattern"], re.I))
+    return resp.get_by_role("button", name=dl[kind])
+
+
 def _done(resp) -> bool:
     # the response footer (copy / more options) appears once streaming has finished
     try:
-        return resp.get_by_role("button", name="옵션 더보기").count() > 0
+        return resp.get_by_role("button", name=config()["ui"]["done_marker"]).count() > 0
     except Exception:  # noqa: BLE001
         return False
 
