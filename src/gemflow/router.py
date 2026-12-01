@@ -269,6 +269,7 @@ class Router:
             "cost_status": ("actual" if is_actual else "estimated") if usd is not None else "subscription",
             "approval_id": approval["id"] if approval else None,
             "approval_method": approval["method"] if approval else None,
+            "flow_credits": out.meta.get("quoted_credits"),
             "text": out.text, "meta": out.meta, "created_at": self._now().isoformat(),
             "versions": _versions(),
         }
@@ -276,6 +277,8 @@ class Router:
         if usd is not None:
             self.store.add_spend(job_id, approval["id"], approval["model"], usd,
                                  "actual" if is_actual else "estimated")
+        self.store.add_usage(job_id, route.key, req.kind, prov.billing, "succeeded", usd or 0.0,
+                             out.meta.get("quoted_credits"))
         shutil.rmtree(self._tmp(job_id), ignore_errors=True)
         files = [str(p) for p in saved]
         self.store.set_job(job_id, status="succeeded", route=route.key, files=json.dumps(files),
@@ -288,6 +291,9 @@ class Router:
 
     def _finish(self, job_id, status, kind, route, detail="") -> JobResult:
         code = EXIT[kind]
+        if status in ("failed", "held"):
+            job = self.store.get_job(job_id) or {}
+            self.store.add_usage(job_id, route.key if route else None, job.get("kind", "?"), None, status)
         self.store.set_job(job_id, status=status, route=route.key if route else None, exit_code=code,
                            detail=detail)
         return JobResult(job_id, status, code, route=route.key if route else None, detail=detail,

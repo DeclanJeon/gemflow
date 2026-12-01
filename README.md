@@ -14,7 +14,7 @@ Gemini 유료 구독의 생성 한도를 먼저 쓰는 음악·이미지·영상
 | 영상 | 이미지와 같은 순서 | Gemini Omni 1.2 Flash (720p 기준 약 $0.07/초) |
 
 - 다음 경로로 넘어가는 경우는 **한도 소진**과 **미지원 요청** 두 가지뿐입니다.
-- 계정이 **차단**되면 그 계정의 경로를 모두 건너뜁니다. 차단은 `gemflow unblock <계정>`으로만 풀립니다.
+- Google이 **차단**(WAF·비정상 활동)하면 차단된 경로(예: `flow:main`)만 건너뜁니다. Flow의 봇 점수는 브라우저 프로필 단위이기 때문에 같은 계정의 Gemini 웹은 계속 씁니다. 차단은 `gemflow unblock <계정>`으로만 풀립니다. 모든 구독 경로가 차단되면 API로 넘어가지 않고 종료 코드 10으로 끝납니다.
 - 그 밖의 문제(로그인 만료, 화면 변경, 콘텐츠 거절, 일시 오류)가 생기면 다른 경로로 넘어가지 않고 멈춥니다.
 
 ## 사용법
@@ -26,7 +26,7 @@ gemflow video "파도치는 해변 드론샷" --aspect 16:9 --duration 8 [--init
 #   공통 옵션: --via gemini_web|flow|api   --account main|backup   --json
 
 gemflow approve <approval_id>    # 승인 대기 중인 API 생성을 1회 실행
-gemflow jobs | show <id> | retry <id> | quota | spend | unblock <계정>
+gemflow jobs | show <id> | retry <id> | quota | spend | usage [--days 7] | unblock <계정>
 gemflow auth import --account main     # 로그인된 gflow 프로필 복사
 gemflow auth login --account main      # 직접 로그인 (Chrome 창)
 gemflow auth status [--account main]   # 로그인 상태·이메일·플랜 확인
@@ -79,6 +79,12 @@ systemd 사용자 타이머 `gemflow-gflow-update.timer`가 30분마다 실행�
 - 모델 목록
 
 설치한 지 72시간 안에 Flow 작업이 실패하면 오류 메시지에 `gemflow updater rollback` 안내가 함께 나옵니다.
+
+## 사용량·비용 기록
+
+- 끝난 작업은 모두 기록됩니다. 구독 경로로 만든 건수, Flow 크레딧(견적), API 달러(실제 토큰 사용량 기반, 없으면 추정)를 남깁니다.
+- `gemflow usage --days 7`(MCP: `gemflow_usage`)로 경로별 합계를 봅니다. API 지출만 보려면 `gemflow spend`를 씁니다.
+- 결과 파일의 `.json` 사이드카에도 비용(`cost_usd`, `cost_status`)과 `flow_credits`가 들어 있습니다.
 
 ## 저장 위치
 

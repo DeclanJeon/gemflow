@@ -99,6 +99,11 @@ async def gemflow_quota() -> str:
     return json.dumps(_service().quota(), ensure_ascii=False)
 
 
+@server.tool(description="최근 N일 사용량: 경로별 생성 수, Flow 크레딧, API 비용.")
+async def gemflow_usage(days: int = 7) -> str:
+    return json.dumps(_service().usage(max(1, min(days, 365))), ensure_ascii=False)
+
+
 @server.tool(description="이번 달 AI Studio API 지출.")
 async def gemflow_spend() -> str:
     return json.dumps(_service().spend(), ensure_ascii=False)

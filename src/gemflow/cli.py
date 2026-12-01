@@ -175,6 +175,25 @@ def spend(as_json):
 
 
 @main.command()
+@click.option("--days", default=7, show_default=True)
+@click.option("--json", "as_json", is_flag=True)
+def usage(days, as_json):
+    """최근 N일 사용량: 경로별 생성 수, Flow 크레딧, API 비용."""
+    u = _service().usage(days)
+    if as_json:
+        click.echo(json.dumps(u, ensure_ascii=False, indent=2))
+        return
+    click.echo(f"최근 {days}일")
+    for r in u["by_route"]:
+        kinds = ", ".join(f"{k} {n}" for k, n in r["kinds"].items())
+        extra = (f"  Flow 크레딧 {r['flow_credits']:g}" if r["flow_credits"] else "") + \
+                (f"  API ${r['usd']:.2f}" if r["usd"] else "")
+        click.echo(f"  {r['route']:<22} {r['runs']:>3}건 ({kinds}){extra}")
+    t = u["totals"]
+    click.echo(f"합계 {t['runs']}건 성공, {t['failed']}건 실패/보류, Flow 크레딧 {t['flow_credits']:g}, API ${t['usd']:.2f}")
+
+
+@main.command()
 @click.argument("account")
 def unblock(account):
     """차단 표시 해제 (사람이 확인한 뒤에만)."""

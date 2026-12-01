@@ -128,5 +128,26 @@ class Service:
     def spend(self) -> dict:
         return {"month_total_usd": round(self.store.month_spend(), 4), "recent": self.store.spend_rows(20)}
 
+    def usage(self, days: int = 7) -> dict:
+        from datetime import timedelta
+
+        rows = self.store.usage_rows(self.store.clock() - timedelta(days=days))
+        by: dict[str, dict] = {}
+        totals = {"runs": 0, "failed": 0, "usd": 0.0, "flow_credits": 0.0}
+        for r in rows:
+            if r["status"] != "succeeded":
+                totals["failed"] += 1
+                continue
+            e = by.setdefault(r["route"], {"route": r["route"], "billing": r["billing"], "runs": 0, "usd": 0.0,
+                                           "flow_credits": 0.0, "kinds": {}})
+            e["runs"] += 1
+            e["usd"] = round(e["usd"] + (r["usd"] or 0), 6)
+            e["flow_credits"] += r["flow_credits"] or 0
+            e["kinds"][r["kind"]] = e["kinds"].get(r["kind"], 0) + 1
+            totals["runs"] += 1
+            totals["usd"] = round(totals["usd"] + (r["usd"] or 0), 6)
+            totals["flow_credits"] += r["flow_credits"] or 0
+        return {"days": days, "by_route": sorted(by.values(), key=lambda x: -x["runs"]), "totals": totals}
+
     def unblock(self, account: str) -> None:
         self.store.unblock_account(account)

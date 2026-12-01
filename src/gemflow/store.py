@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS spend (
   usd REAL, status TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS quota (route TEXT PRIMARY KEY, until TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS blocks (account TEXT PRIMARY KEY, reason TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS usage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT, route TEXT, kind TEXT, billing TEXT,
+  status TEXT, usd REAL, flow_credits REAL, at TEXT);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
@@ -222,6 +225,16 @@ class Store:
 
     def spend_rows(self, limit: int = 50) -> list[dict]:
         return [dict(r) for r in self._x("SELECT * FROM spend ORDER BY id DESC LIMIT ?", (limit,)).fetchall()]
+
+    # ---- usage ledger (every finished job: subscription, Flow credits, API dollars) ----
+    def add_usage(self, job_id: str, route: str | None, kind: str, billing: str | None, status: str,
+                  usd: float = 0.0, flow_credits: float | None = None) -> None:
+        self._x("INSERT INTO usage(job_id,route,kind,billing,status,usd,flow_credits,at) VALUES(?,?,?,?,?,?,?,?)",
+                (job_id, route, kind, billing, status, usd, flow_credits, self._now()))
+
+    def usage_rows(self, since: datetime) -> list[dict]:
+        rows = self._x("SELECT * FROM usage WHERE at >= ? ORDER BY id", (since.isoformat(),))
+        return [dict(r) for r in rows.fetchall()]
 
     # ---- quota ------------------------------------------------------------
     def set_quota_exhausted(self, route: str, until: datetime, detail: str = "") -> None:
