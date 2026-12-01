@@ -61,6 +61,16 @@ class Store:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA busy_timeout=5000")
         self._db.executescript(_SCHEMA)
+        self._backfill_usage()
+
+    def _backfill_usage(self) -> None:
+        """One-off: DBs created before the usage ledger get their finished jobs copied in."""
+        if self._x("SELECT COUNT(*) c FROM usage").fetchone()["c"]:
+            return
+        self._x(
+            "INSERT INTO usage(job_id,route,kind,billing,status,usd,flow_credits,at)"
+            " SELECT id, route, kind, CASE WHEN route LIKE 'aistudio%' THEN 'metered' ELSE 'subscription' END,"
+            " status, 0, NULL, updated_at FROM jobs WHERE status IN ('succeeded','failed','held')")
 
     def _now(self) -> str:
         return self.clock().isoformat()

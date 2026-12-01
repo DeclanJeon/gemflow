@@ -62,3 +62,18 @@ def test_sidecar_has_flow_credits(tmp_path):
     r = svc.submit(GenRequest(kind="video", prompt="v"))
     side = json.loads(Path(r.files[0] + ".json").read_text())
     assert side["flow_credits"] == 12
+
+
+def test_usage_backfilled_from_existing_jobs(tmp_path):
+    import sqlite3
+
+    from gemflow.store import Store
+
+    db = tmp_path / "old.db"
+    s = Store(db)
+    jid = s.create_job(GenRequest(kind="music", prompt="old"), None, None)
+    s.set_job(jid, status="succeeded", route="gemini_web:main")
+    s._x("DELETE FROM usage")  # simulate a DB created before the usage table existed
+    s2 = Store(db)
+    assert [r["route"] for r in s2.usage_rows(datetime(2000, 1, 1, tzinfo=UTC))] == ["gemini_web:main"]
+    assert len(Store(db).usage_rows(datetime(2000, 1, 1, tzinfo=UTC))) == 1  # idempotent
