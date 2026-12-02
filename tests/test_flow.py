@@ -11,6 +11,12 @@ from gemflow.providers.flow import CONTRACT, FlowProvider, classify
 FX = Path(__file__).parent / "fixtures" / "gflow"
 
 
+@pytest.fixture(autouse=True)
+def no_xvfb(monkeypatch):
+    """Keep argv assertions independent of whether this machine has xvfb-run."""
+    monkeypatch.setattr("gemflow.providers.flow.shutil.which", lambda name: None)
+
+
 def fx(name, out_dir=None):
     text = (FX / name).read_text()
     if out_dir:
@@ -121,3 +127,32 @@ def test_real_gflow_success_documents_parse(tmp_path):
     vid = FlowProvider(Settings(), runner=Runner(0, fx("real_video_ok.json", tmp_path))).generate(
         GenRequest(kind="video", prompt="x"), "main", tmp_path)
     assert isinstance(vid, Success) and vid.files == [tmp_path / "v1.mp4"] and vid.meta["quoted_credits"] == 10
+
+
+def test_flow_runs_headed_for_every_command():
+    p = FlowProvider(Settings(), runner=Runner(0, "{}"))
+    for req in (GenRequest(kind="image", prompt="x"), GenRequest(kind="image", prompt="x", refs=("a.png",)),
+                GenRequest(kind="video", prompt="x"), GenRequest(kind="video", prompt="x", refs=("f.png",))):
+        argv = p.argv(req, "main", Path("/o"))
+        assert argv[argv.index("--browser-visibility") + 1] == "headed"
+
+
+def test_flow_wrapped_in_xvfb_when_available(monkeypatch, tmp_path):
+    (tmp_path / "m1.png").write_bytes(b"png")
+    monkeypatch.setattr("gemflow.providers.flow.shutil.which", lambda n: "/usr/bin/xvfb-run" if n == "xvfb-run" else None)
+    r = Runner(0, fx("ok_image.json", tmp_path))
+    FlowProvider(Settings(), runner=r).generate(GenRequest(kind="image", prompt="cat"), "main", tmp_path)
+    assert r.calls[0][0][:3] == ["xvfb-run", "-a", "gflow"]
+
+
+def test_flow_display_native_skips_xvfb(monkeypatch, tmp_path):
+    (tmp_path / "m1.png").write_bytes(b"png")
+    monkeypatch.setattr("gemflow.providers.flow.shutil.which", lambda n: "/usr/bin/xvfb-run")
+    r = Runner(0, fx("ok_image.json", tmp_path))
+    FlowProvider(Settings(flow_display="native"), runner=r).generate(
+        GenRequest(kind="image", prompt="cat"), "main", tmp_path)
+    assert r.calls[0][0][0] == "gflow"
+
+
+def test_contract_requires_browser_visibility():
+    assert all("--browser-visibility" in opts for opts in CONTRACT.values())

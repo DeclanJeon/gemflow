@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -27,11 +28,13 @@ from gemflow.domain import (
 
 # Commands/options we depend on. The updater verifies each one is still in `--help`.
 CONTRACT: dict[tuple[str, str], list[str]] = {
-    ("image", "t2i"): ["--model", "--aspect", "--count", "--out", "--profile", "--json"],
-    ("image", "i2i"): ["--ref", "--model", "--aspect", "--count", "--out", "--profile", "--json"],
-    ("video", "t2v"): ["--aspect", "--duration", "--profile", "--max-credits", "--out-dir", "--json"],
+    ("image", "t2i"): ["--model", "--aspect", "--count", "--out", "--profile", "--json", "--browser-visibility"],
+    ("image", "i2i"): ["--ref", "--model", "--aspect", "--count", "--out", "--profile", "--json",
+                       "--browser-visibility"],
+    ("video", "t2v"): ["--aspect", "--duration", "--profile", "--max-credits", "--out-dir", "--json",
+                       "--browser-visibility"],
     ("video", "i2v"): ["--initial-frame", "--aspect", "--duration", "--profile", "--max-credits",
-                       "--out-dir", "--json"],
+                       "--out-dir", "--json", "--browser-visibility"],
 }
 
 IMAGE_ASPECTS = {"9:16", "16:9", "1:1", "4:3", "3:4"}
@@ -171,14 +174,21 @@ class FlowProvider:
                 argv += ["--aspect", req.aspect]
             if req.duration:
                 argv += ["--duration", str(req.duration)]
-        return argv + ["--profile", profile, "--json"]
+        # Flow's reCAPTCHA rejects windowless (headless) browsers; gflow's default `auto` starts headless.
+        return argv + ["--profile", profile, "--browser-visibility", "headed", "--json"]
+
+    def _wrap(self, argv: list[str]) -> list[str]:
+        """Run headed Chrome on a private virtual display so no window appears on the user's screen."""
+        if self.settings.flow_display == "xvfb" and shutil.which("xvfb-run"):
+            return ["xvfb-run", "-a", *argv]
+        return argv
 
     def generate(self, req: GenRequest, account: str | None, out_dir: Path) -> Outcome:
         if reason := self.unsupported_reason(req):
             return Unsupported(reason)
         out_dir.mkdir(parents=True, exist_ok=True)
         timeout = 1800 if req.kind == "video" else 600
-        code, stdout, stderr = self.runner(self.argv(req, account or "", out_dir), gflow_env(), timeout)
+        code, stdout, stderr = self.runner(self._wrap(self.argv(req, account or "", out_dir)), gflow_env(), timeout)
         if code == 127:
             return Unsupported(f"gflow 실행 불가: {stderr}")
         if code == 124:
