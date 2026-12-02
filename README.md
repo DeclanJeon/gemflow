@@ -1,23 +1,161 @@
-# gemflow
+<p align="center">
+  <img src="docs/assets/banner.png" alt="gemflow — Gemini 구독 한도를 먼저 쓰는 음악 · 이미지 · 영상 생성기" width="100%">
+</p>
 
-Gemini 유료 구독의 생성 한도를 먼저 쓰는 음악·이미지·영상 생성기입니다. 구독 한도가 떨어지면 **사용자가 승인한 경우에만** AI Studio API로 이어서 만듭니다. 설치된 [gflow](https://github.com/ffroliva/gflow-cli) 위에 얹혀 동작하며, gflow는 자동으로 업데이트됩니다.
+<p align="center">
+  <img alt="python" src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white">
+  <img alt="tests" src="https://img.shields.io/badge/tests-192%20passed-3fb950?logo=pytest&logoColor=white">
+  <img alt="Gemini" src="https://img.shields.io/badge/Gemini-subscription--first-8E75B2?logo=googlegemini&logoColor=white">
+  <img alt="Google Flow" src="https://img.shields.io/badge/Google%20Flow-via%20gflow-ff8a3d">
+  <img alt="MCP" src="https://img.shields.io/badge/MCP-stdio-7c5cff">
+  <img alt="platform" src="https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black">
+  <img alt="status" src="https://img.shields.io/badge/status-v0.1-d946ef">
+</p>
 
-- 설계: `docs/superpowers/specs/2026-12-02-gemflow-design.md`
-- Gemini 웹 화면 정찰 기록: `docs/gemini-web-recon.md`
+<p align="center">
+  <b>이미 내고 있는 Gemini 유료 구독의 생성 한도를 터미널과 에이전트에서 최대한 쓰고,<br>
+  한도가 떨어지면 <u>사용자가 승인한 경우에만</u> AI Studio API로 이어서 만듭니다.</b>
+</p>
 
-## 처리 순서 (계정 우선)
+<p align="center">
+  <a href="#-한눈에-보기">한눈에 보기</a> ·
+  <a href="#-이렇게-쓴다">이렇게 쓴다</a> ·
+  <a href="#-처리-순서">처리 순서</a> ·
+  <a href="#-비용-승인">비용 승인</a> ·
+  <a href="#-빠른-시작">빠른 시작</a> ·
+  <a href="#-mcp-에이전트용">MCP</a> ·
+  <a href="#-gflow-자동-업데이트">자동 업데이트</a>
+</p>
+
+---
+
+## ✨ 한눈에 보기
+
+| | |
+|---|---|
+| 🎵 **음악** | Gemini 웹에서 만들어 MP3로 저장합니다. 가사와 곡 설명도 함께 기록합니다. |
+| 🖼️ **이미지** | Flow → Gemini 웹 순서로 시도합니다. 참조 이미지(`--ref`)와 비율, 장 수를 지정할 수 있습니다. |
+| 🎬 **영상** | Flow(Omni 1.2 Flash)와 Gemini 웹(Omni)을 씁니다. 시작 프레임(`--initial-frame`)도 지원합니다. |
+| 🛡️ **비용 승인 게이트** | 유료 API 호출은 **요청 1건당 승인 1건, 호출 1회**입니다. 비대화형이면 호출하지 않고 승인 요청만 냅니다. |
+| 👥 **계정 우선 순서** | `main` 계정의 구독 경로를 모두 쓴 뒤 `backup`로 넘어갑니다. |
+| 🔌 **CLI + MCP** | 사람은 `gemflow`로, 에이전트는 MCP 도구 9개로 씁니다. |
+| 🔄 **gflow 자동 업데이트** | GitHub에 새 릴리스가 나오면 설치하고 점검합니다. 실패하면 이전 버전으로 되돌립니다. |
+| 📊 **사용량·비용 기록** | 구독 사용 건수, Flow 크레딧, API 달러를 모두 남깁니다. |
+
+> gflow는 포크하지 않고 `--json` 출력만 읽습니다. gflow가 업데이트되어도 그대로 따라갑니다.
+
+## 🖼️ 이렇게 쓴다
+
+실제로 실행한 화면입니다(경로의 홈 폴더만 `~`로 바꿨습니다).
+
+### 🖼️ 이미지
+
+<p align="center"><img src="docs/assets/screens/01-image.png" alt="gemflow image" width="92%"></p>
+
+### 🎵 음악
+
+<p align="center"><img src="docs/assets/screens/02-music.png" alt="gemflow music" width="92%"></p>
+
+### 🎬 영상 (Flow)
+
+<p align="center"><img src="docs/assets/screens/03-flow-video.png" alt="gemflow video" width="92%"></p>
+
+### 만들어진 결과물
+
+위 명령들로 실제로 받은 파일입니다.
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/assets/samples/duck.jpg" width="220"><br><sub>🖼️ <code>gemflow image</code><br>Gemini 웹 · 2048px</sub></td>
+    <td align="center"><img src="docs/assets/samples/cloud.jpg" width="220"><br><sub>🖼️ <code>gemflow image</code><br>Gemini 웹</sub></td>
+    <td align="center"><img src="docs/assets/samples/balloon.gif" width="300"><br><sub>🎬 <code>gemflow video</code><br>Flow · 4초 720p · 12 크레딧 (<a href="docs/assets/samples/balloon.mp4">mp4</a>)</sub></td>
+  </tr>
+  <tr>
+    <td colspan="3" align="center"><img src="docs/assets/samples/waveform.png" width="560"><br><sub>🎵 <code>gemflow music</code> — Gemini 웹 · 44.1 kHz MP3 · 약 1분 (<a href="docs/assets/samples/lofi.mp3">▶ lofi.mp3</a>)</sub></td>
+  </tr>
+</table>
+
+## 🔁 처리 순서
+
+계정 우선으로 구독 경로를 모두 시도하고, 그래도 안 되면 승인 게이트를 거쳐 API로 넘어갑니다.
+
+```mermaid
+flowchart LR
+    R(["요청<br/>music · image · video"]) --> K{"종류"}
+    K -->|music| MUSIC
+    K -->|"image · video"| IV
+    subgraph MUSIC["🎵 음악 — 구독 경로"]
+        direction LR
+        M1["Gemini 웹<br/>main"] --> M2["Gemini 웹<br/>backup"]
+    end
+    subgraph IV["🖼️ 이미지 · 🎬 영상 — 구독 경로"]
+        direction LR
+        F1["Flow<br/>main"] --> G1["Gemini 웹<br/>main"] --> F2["Flow<br/>backup"] --> G2["Gemini 웹<br/>backup"]
+    end
+    MUSIC -->|한도 소진| A{{"🛡️ 승인 게이트"}}
+    IV -->|한도 소진| A
+    A -->|"승인 1건 = API 1회"| API["AI Studio API<br/>Lyria · Nano Banana · Omni"]
+    A -->|"거절 · 비대화형"| H[("보류 held<br/>종료 코드 20/21")]
+    MUSIC -->|성공| S[("파일 + .json 사이드카<br/>사용량·비용 기록")]
+    IV -->|성공| S
+    API -->|성공| S
+```
 
 | 종류 | 구독 경로 | 대체 (승인 필요, 과금) |
 |---|---|---|
-| 음악 | Gemini 웹(main) → Gemini 웹(backup) | Lyria 3.5 ($0.08/곡), `--clip`이면 Lyria 3 Clip ($0.04) |
-| 이미지 | Flow(main) → Gemini 웹(main) → Flow(backup) → Gemini 웹(backup) | Nano Banana 2.1, `--pro`면 Nano Banana Pro |
-| 영상 | 이미지와 같은 순서 | Gemini Omni 1.2 Flash (720p 기준 약 $0.07/초) |
+| 🎵 음악 | Gemini 웹(main) → Gemini 웹(backup) | Lyria 3.5 ($0.08/곡), `--clip`이면 Lyria 3 Clip ($0.04) |
+| 🖼️ 이미지 | Flow(main) → Gemini 웹(main) → Flow(backup) → Gemini 웹(backup) | Nano Banana 2.1, `--pro`면 Nano Banana Pro |
+| 🎬 영상 | 이미지와 같은 순서 | Gemini Omni 1.2 Flash (720p 기준 약 $0.07/초) |
 
 - 다음 경로로 넘어가는 경우는 **한도 소진**과 **미지원 요청** 두 가지뿐입니다.
 - Google이 **차단**(WAF·비정상 활동)하면 차단된 경로(예: `flow:main`)만 건너뜁니다. Flow의 봇 점수는 브라우저 프로필 단위이기 때문에 같은 계정의 Gemini 웹은 계속 씁니다. 차단은 `gemflow unblock <계정>`으로만 풀립니다. 모든 구독 경로가 차단되면 API로 넘어가지 않고 종료 코드 10으로 끝납니다.
 - 그 밖의 문제(로그인 만료, 화면 변경, 콘텐츠 거절, 일시 오류)가 생기면 다른 경로로 넘어가지 않고 멈춥니다.
 
-## 사용법
+## 🛡️ 비용 승인
+
+구독 한도가 떨어지면 유료 API로 이어서 만들 수 있지만, **승인 없이는 단 한 번도 호출하지 않습니다.**
+
+<p align="center"><img src="docs/assets/screens/04-approval.png" alt="needs_approval" width="80%"></p>
+
+위 화면은 `--json`(비대화형)으로 실행했을 때입니다. API 호출도 과금도 없이 승인 요청만 만들고 **종료 코드 20**으로 끝납니다. 진행하려면 `gemflow approve d7e2b7a49831`을 실행합니다.
+
+- **터미널(TTY)**: 예상 비용을 보여 주고 `진행할까요? [y/N]`라고 묻습니다.
+- **승인은 요청 1건 · 호출 1회 · 15분**입니다. 요청 내용(참조 파일 포함)이 바뀌거나 이미 사용했으면 무효입니다.
+- 승인된 호출이 시간 초과 등으로 끝나도 **재시도하지 않고**, 지출 기록에 "과금 여부 불명"으로 남깁니다.
+- **MCP**: 에이전트는 사용자에게 모델과 예상 비용을 보여 주고 동의를 받은 뒤에만 `gemflow_approve`를 호출해야 합니다.
+
+## 🚀 빠른 시작
+
+필요한 것: Python 3.12+, [uv](https://docs.astral.sh/uv/), 시스템 Chrome, 설치된 [gflow](https://github.com/ffroliva/gflow-cli), Gemini 유료 플랜 계정(Flow에 로그인된 gflow 프로필).
+
+```bash
+# 1. 설치
+git clone https://github.com/DeclanJeon/gemflow && cd gemflow
+uv tool install -e .
+
+# 2. 로그인된 gflow 프로필을 Gemini 웹 프로필로 복사 (또는: gemflow auth login --account main)
+gemflow auth import --account main
+gemflow auth import --account backup
+
+# 3. 점검 (한도·비용을 쓰지 않음)
+gemflow doctor
+
+# 4. 만들어 보기
+gemflow music "비 오는 밤의 로파이 피아노" --clip
+
+# 5. (선택) gflow 자동 업데이트 타이머
+gemflow updater install
+```
+
+### AI Studio API 키 (선택)
+
+키가 없으면 구독 한도가 떨어졌을 때 **보류(21)** 상태로 멈춥니다.
+
+```bash
+mkdir -p ~/.config/gemflow && echo 'GEMINI_API_KEY=...' > ~/.config/gemflow/.env && chmod 600 ~/.config/gemflow/.env
+```
+
+## 🧰 명령어
 
 ```bash
 gemflow music "비 오는 밤의 로파이 피아노" [--clip] [--json]
@@ -34,79 +172,110 @@ gemflow doctor [--live]
 gemflow updater run|status|rollback|unblock <v>|install|uninstall
 ```
 
-### 터미널 사용 (TTY)
-구독 한도가 떨어지면 예상 비용을 보여 주고 `진행할까요? [y/N]`라고 묻습니다.
+**종료 코드**: 0 성공 / 2 사용법 / 3 로그인 / 4 진행 중(백그라운드) / 10 차단 / 20 승인 필요 / 21 모든 경로 소진·보류 / 23 화면·계약 변경 / 30 콘텐츠 거절 / 40 일시 오류
 
-### `--json` 사용 또는 파이프로 실행할 때
-결과에 `status: needs_approval`과 `approval_id`가 담기고 **종료 코드 20**으로 끝납니다. 이 경우 생성은 하지 않습니다. 진행하려면 `gemflow approve <id>`를 실행하세요. 승인은 **15분** 안에 **1회**만 쓸 수 있고, 요청 내용(참조 파일 포함)이 바뀌면 무효가 됩니다.
+## 🔌 MCP (에이전트용)
 
-종료 코드: 0 성공 / 2 사용법 / 4 진행 중(백그라운드) / 3 로그인 / 10 차단 / 20 승인 필요 / 21 모든 경로 소진·보류 / 23 화면·계약 변경 / 30 콘텐츠 거절 / 40 일시 오류
+<p align="center"><img src="docs/assets/screens/07-mcp.png" alt="MCP tools" width="80%"></p>
 
-## AI Studio API 키 (선택)
-
-키가 없으면 구독 한도가 떨어졌을 때 **보류(21)** 상태로 멈춥니다.
-
-```bash
-mkdir -p ~/.config/gemflow && echo 'GEMINI_API_KEY=...' > ~/.config/gemflow/.env && chmod 600 ~/.config/gemflow/.env
-```
-
-## MCP (에이전트용)
+pi, Claude Code 같은 MCP 클라이언트의 설정에 추가합니다.
 
 ```json
-"gemflow": { "command": "/home/<user>/.local/bin/gemflow", "args": ["mcp"], "timeout": 300 }
+"gemflow": { "command": "/home/<you>/.local/bin/gemflow", "args": ["mcp"], "timeout": 300 }
 ```
 
 - 생성 도구는 결과가 나올 때까지 최대 150초 기다립니다. 그 안에 끝나지 않으면 `status: running`과 `job_id`를 돌려주므로, `gemflow_job`으로 이어서 확인하면 됩니다.
-- 결과가 `needs_approval`이면 에이전트는 **사용자에게 모델과 예상 비용을 보여 주고 동의를 받은 뒤에만** `gemflow_approve`를 호출해야 합니다.
+- 같은 요청이 이미 진행 중이면 새로 만들지 않고 기존 `job_id`를 돌려줍니다(한도 중복 소모 방지).
+- 클라이언트 연결이 끊겨도 진행 중인 생성은 끝까지 진행되고 결과는 DB와 파일에 남습니다.
 
-## gflow 자동 업데이트
+## 🔄 gflow 자동 업데이트
 
-systemd 사용자 타이머 `gemflow-gflow-update.timer`가 30분마다 실행됩니다. 동작 순서는 다음과 같습니다.
+systemd 사용자 타이머 `gemflow-gflow-update.timer`가 30분마다 실행됩니다.
 
-1. GitHub의 최신 릴리스를 확인합니다(ETag).
-2. 같은 버전이 PyPI에 올라왔는지 확인합니다.
-3. 진행 중인 작업이 없는지 확인합니다. gemflow 작업, gflow 생성 프로세스, gflow 프로필 잠금을 모두 봅니다.
-4. `uv tool install gflow-cli==X --force`로 설치합니다.
-5. 과금 없는 점검을 합니다(아래 6가지).
-6. 점검에 실패하면 이전 버전으로 되돌리고, 실패한 버전은 다시 설치하지 않도록 차단합니다.
+```mermaid
+flowchart TD
+    T(["⏱️ systemd 타이머 · 30분"]) --> G{"GitHub에<br/>새 릴리스?"}
+    G -->|없음| Z([종료])
+    G -->|있음| P{"PyPI에도<br/>올라왔나?"}
+    P -->|아니오| Z
+    P -->|예| W{"작업 중?<br/>gemflow · gflow 생성 · 프로필 잠금"}
+    W -->|예| D([다음 회차로 미룸])
+    W -->|아니오| I["uv tool install<br/>gflow-cli==X"]
+    I --> V{"과금 없는 점검 6가지"}
+    V -->|통과| OK(["✅ 알림: 업데이트 완료"])
+    V -->|실패| R["이전 버전 재설치<br/>+ 해당 버전 차단 + 알림"]
+```
 
-점검 항목:
-- 설치된 버전
-- 사용하는 명령의 옵션이 그대로 있는지
-- `auth status`
-- `capabilities`
-- 오류 JSON 형식
-- 모델 목록
+점검 항목은 설치된 버전, 사용하는 명령 옵션의 존재, `auth status`, `capabilities`, 오류 JSON 형식, 모델 목록(이미지·영상 고정 모델 포함)입니다. 업데이터가 설치 도중 죽어도 다음 실행에서 재검증하거나 이전 버전으로 복구합니다. 설치한 지 72시간 안에 Flow 작업이 실패하면 오류 메시지에 `gemflow updater rollback` 안내가 함께 나옵니다.
 
-설치한 지 72시간 안에 Flow 작업이 실패하면 오류 메시지에 `gemflow updater rollback` 안내가 함께 나옵니다.
+## 📊 사용량·비용 기록과 점검
 
-## Flow 메모 (실측 2026-12-02)
+끝난 작업은 모두 기록됩니다. 구독 경로로 만든 건수, Flow 크레딧(견적), API 달러(실제 토큰 사용량 기반, 없으면 추정)를 남기고, 결과 파일의 `.json` 사이드카에도 비용(`cost_usd`, `cost_status`)과 `flow_credits`가 들어 있습니다.
 
+<p align="center"><img src="docs/assets/screens/05-status.png" alt="usage, quota, jobs" width="88%"></p>
+
+<p align="center"><img src="docs/assets/screens/06-doctor.png" alt="doctor, updater status" width="88%"></p>
+
+- `gemflow usage --days 7`(MCP: `gemflow_usage`)로 경로별 합계를, `gemflow spend`로 이번 달 API 지출만 봅니다.
+- 한도 소진은 **경로 + 종류별**로 기억합니다(예: `gemini_web:main:video`). 영상 한도가 떨어져도 같은 계정의 음악·이미지는 계속 시도합니다.
+- 업데이트가 설치 중일 때 새 생성 작업은 최대 15분 기다립니다. 비용 승인(`approve`)은 업데이트와 상관없이 바로 실행됩니다.
+
+## ⚙️ 저장 위치와 설정
+
+| | |
+|---|---|
+| 결과물 | `~/gemflow-output/<종류>/<날짜>/` (파일마다 `.json` 사이드카: 프롬프트, 경로, 비용, 승인 정보, 가사 등) |
+| 상태 DB | `~/.local/state/gemflow/gemflow.db` |
+| Chrome 프로필 | `~/.local/share/gemflow/profiles/` |
+| 설정 | `~/.config/gemflow/config.toml` (경로 순서, 계정, 모델 등) |
+| 가격표 | `~/.config/gemflow/pricing.toml` |
+| 환경변수 | `GEMFLOW_HOME`(모든 경로를 한 폴더 아래로), `GEMINI_API_KEY` |
+
+## 🧪 실측 메모 (2026-12-02)
+
+실제로 돌려 보고 알게 된 것들입니다.
+
+### Google Flow
 - **영상은 성공, 이미지는 거절**: main 프로필로 Flow 영상(omni-1.2-flash, 4초, 1280×720, 12 크레딧)을 실제로 만들었습니다. 같은 시간대에 `image t2i`는 두 계정 모두 Google이 `PUBLIC_ERROR_UNUSUAL_ACTIVITY`로 거절했습니다(과금 없음). 그래서 이미지는 Gemini 웹으로 넘어갑니다. 거절된 경로는 `gemflow unblock <계정>`으로 풀 수 있지만, 연속으로 시도하면 봇 점수만 올라갑니다.
 - **영상 모델은 고정합니다.** `--model`을 넘기지 않으면 gflow가 계정의 Flow 화면에 마지막으로 선택된 모델을 쓰고, 그 모델이 지원하는 길이가 달라 실패할 수 있습니다. 기본값은 `omni-1.2-flash`(3~15초)이고 `config.toml`의 `flow_video_model`로 바꿀 수 있습니다.
 
-## Gemini 웹 메모 (실측 2026-12-02)
-
+### Gemini 웹
 - **모델 모드를 고정합니다.** 입력창의 모델 모드(자동 모드 / 일상생활 지원 Hydrogen / 심층 분석 Neon / 코드 및 복잡한 작업 카본)는 계정에 저장되는데, "심층 분석(Neon)"일 때는 음악·영상 도구가 동작하지 않았습니다("오디오 파일을 직접 생성하는 기능을 사용할 수 없어…"). gemflow는 생성 전에 `gemini_web_mode`(기본 "자동 모드")로 바꾸고, 끝나면 원래 모드로 되돌립니다. 끄려면 `config.toml`에 `gemini_web_mode = ""`.
 - **서버 용량 부족**: Gemini가 "동영상 생성 트래픽이 비정상적으로 높아 최대 용량에 도달했습니다"라고 답하면 사용자 한도가 아니라 Gemini 쪽 문제입니다. 그 경로는 15분 쉬고 다음 경로(다른 계정, Flow, 승인 후 API)로 넘어갑니다.
+- **영상 길이**는 Gemini 웹에서 10초와 15초만 선택할 수 있습니다. 그 외 길이는 Gemini 웹을 건너뜁니다.
 - 한 번의 생성은 종류별 대기시간 + 5분을 넘기면 해당 프로필의 Chrome을 강제 종료합니다(멈춘 작업이 프로필 잠금을 계속 쥐는 것을 막기 위함).
 
-## 한도·차단 기록 단위
+### 알려진 한계
+- Gemini 웹·Flow는 공식 API가 아니라 화면을 조작합니다. 화면이 바뀌면 `src/gemflow/providers/gemini_web/selectors.toml`만 고치면 됩니다.
+- 사용자 한도가 소진됐을 때 Gemini가 보여 주는 실제 문구는 아직 확인하지 못했습니다(추정 문구로 감지).
+- Google 서비스를 자동화하는 도구라 계정 위험이 있습니다. 자세한 내용은 gflow의 `ACCOUNT_SAFETY` 문서를 참고하세요.
 
-- 한도 소진은 **경로 + 종류별**로 기억합니다(예: `gemini_web:main:video`). 영상 한도가 떨어져도 같은 계정의 음악·이미지는 계속 시도합니다.
-- 업데이트가 설치 중일 때 새 생성 작업은 최대 15분 기다립니다. 비용 승인(`approve`)은 업데이트와 상관없이 바로 실행됩니다.
-- gflow 업데이트 도중 프로세스가 죽어도 다음 실행에서 표시를 보고 재검증하거나 이전 버전으로 복구합니다.
+## 🛠️ 개발
 
-## 사용량·비용 기록
+```bash
+uv sync
+uv run pytest -q                              # 192 tests (실제 브라우저·유료 API는 쓰지 않음)
+uv run python scripts/make_readme_assets.py   # 이 문서의 배너·스크린샷 다시 만들기
+```
 
-- 끝난 작업은 모두 기록됩니다. 구독 경로로 만든 건수, Flow 크레딧(견적), API 달러(실제 토큰 사용량 기반, 없으면 추정)를 남깁니다.
-- `gemflow usage --days 7`(MCP: `gemflow_usage`)로 경로별 합계를 봅니다. API 지출만 보려면 `gemflow spend`를 씁니다.
-- 결과 파일의 `.json` 사이드카에도 비용(`cost_usd`, `cost_status`)과 `flow_credits`가 들어 있습니다.
+- 설계: [`docs/superpowers/specs/2026-12-02-gemflow-design.md`](docs/superpowers/specs/2026-12-02-gemflow-design.md)
+- 구현 계획: [`docs/superpowers/plans/2026-12-02-gemflow.md`](docs/superpowers/plans/2026-12-02-gemflow.md)
+- Gemini 웹 화면 정찰 기록: [`docs/gemini-web-recon.md`](docs/gemini-web-recon.md)
 
-## 저장 위치
+```text
+src/gemflow/
+├── router.py        계정 우선 경로 · 한도/차단 기억 · 승인 게이트
+├── store.py         SQLite: jobs · approvals · spend · usage · quota · blocks
+├── providers/
+│   ├── gemini_web/  Playwright(시스템 Chrome) · selectors.toml · 상태 판별
+│   ├── flow.py      gflow --json 계약 · 오류 분류
+│   └── aistudio.py  Lyria · Nano Banana · Omni (google-genai)
+├── updater.py       gflow 릴리스 확인 · 설치 · 점검 · 되돌리기
+├── gate.py          작업(공유)과 업데이트(독점) 사이의 파일 잠금
+├── service.py       CLI와 MCP가 함께 쓰는 파사드
+├── cli.py · mcp_server.py
+```
 
-- 결과물: `~/gemflow-output/<종류>/<날짜>/`. 파일마다 `.json` 사이드카(프롬프트, 경로, 비용, 승인 정보, 가사 등)가 함께 저장됩니다.
-- 상태 DB: `~/.local/state/gemflow/gemflow.db`
-- Chrome 프로필: `~/.local/share/gemflow/profiles/`
-- 설정: `~/.config/gemflow/config.toml` (경로 순서, 계정, 모델 등을 바꿀 수 있습니다)
-- 가격표: `~/.config/gemflow/pricing.toml`
+---
+
+<p align="center"><sub>🎵 🖼️ 🎬 &nbsp; Made with Gemini subscription quota, gflow, and a very stubborn approval gate.</sub></p>

@@ -1,0 +1,9 @@
+gemflow_music    음악 생성
+gemflow_image    이미지 생성
+gemflow_video    영상 생성
+gemflow_approve  사용자가 비용에 명시적으로 동의한 승인 1건을 실행한다
+gemflow_job      작업 상태·결과 파일 조회
+gemflow_retry    보류/실패 작업을 구독 경로부터 다시 시도
+gemflow_quota    한도 소진된 경로와 차단된 계정
+gemflow_usage    최근 N일 사용량: 경로별 생성 수, Flow 크레딧, API 비용
+gemflow_spend    이번 달 AI Studio API 지출

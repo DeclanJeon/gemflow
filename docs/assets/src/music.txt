@@ -1,0 +1,7 @@
+$ gemflow music 비 오는 밤의 잔잔한 로파이 피아노, 가사 없음 --clip --via gemini_web
+[succeeded] job d3c215de via gemini_web:main
+  ~/gemflow-output/music/2026-12-02/20261202-184328_d3c215de_gemini_web.mp3
+
+비 오는 밤의 잔잔한 분위기에 어울리는 가사 없는 로파이 피아노 곡을 만들었습니다. 지금 바로 재생해서 들어보세요!
+
+0:00 / 1:03

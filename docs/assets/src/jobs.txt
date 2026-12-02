@@ -1,0 +1,7 @@
+$ gemflow jobs -n 6
+d3c215de  2026-12-02T09:42:23  music  succeeded      gemini_web:main
+05ca23a0  2026-12-02T09:41:45  image  succeeded      gemini_web:main
+3a63cf18  2026-12-02T09:20:19  video  failed         gemini_web:main
+3a964d57  2026-12-02T08:20:31  music  succeeded      gemini_web:main
+c0ad1d5b  2026-12-02T08:16:52  music  failed         gemini_web:main
+4e255b9f  2026-12-02T08:00:05  video  failed         gemini_web:main

@@ -1,0 +1,24 @@
+Usage: gemflow [OPTIONS] COMMAND [ARGS]...
+
+  Gemini 구독 한도로 음악·이미지·영상을 만들고, 소진 시 승인 후 AI Studio API로 대체.
+
+Options:
+  --version  Show the version and exit.
+  --help     Show this message and exit.
+
+Commands:
+  approve  승인 대기 중인 API 생성을 실행 (1회).
+  auth     Gemini 웹 로그인 관리.
+  doctor   설치·설정 점검 (한도·비용 사용 없음).
+  image    이미지 생성.
+  jobs     최근 작업 목록.
+  mcp      stdio MCP 서버.
+  music    음악 생성.
+  quota    한도 소진 경로와 차단된 계정.
+  retry    보류/실패 작업을 구독 경로부터 다시 시도.
+  show     작업 상세.
+  spend    이번 달 API 지출.
+  unblock  차단 표시 해제 (사람이 확인한 뒤에만).
+  updater  gflow 자동 업데이트 (GitHub 릴리스 → 점검 → 실패 시 되돌림).
+  usage    최근 N일 사용량: 경로별 생성 수, Flow 크레딧, API 비용.
+  video    영상 생성.

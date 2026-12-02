@@ -1,0 +1,26 @@
+{
+  "job_id": "6111b2e597354d0a8b4bcb124875790c",
+  "status": "needs_approval",
+  "exit_code": 20,
+  "files": [],
+  "text": null,
+  "route": null,
+  "detail": "구독 경로 소진",
+  "approval": {
+    "approval_id": "d7e2b7a49831",
+    "job_id": "6111b2e597354d0a8b4bcb124875790c",
+    "provider": "aistudio",
+    "model": "lyria-3.5",
+    "estimate_usd": [
+      0.08,
+      0.08
+    ],
+    "estimate_label": "$0.08",
+    "estimate_note": "곡/요청당",
+    "reason": "구독 경로 소진",
+    "expires_at": "2026-12-02T09:58:37.074403+00:00",
+    "how_to_approve": "gemflow approve d7e2b7a49831"
+  },
+  "attempts": []
+}
+exit code: 20

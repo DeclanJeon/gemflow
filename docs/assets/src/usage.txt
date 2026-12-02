@@ -1,0 +1,5 @@
+$ gemflow usage --days 7
+최근 7일
+  gemini_web:main        6건 (image 4, music 2)
+  flow:main              1건 (video 1)  Flow 크레딧 12
+합계 7건 성공, 14건 실패/보류, Flow 크레딧 12, API $0.00

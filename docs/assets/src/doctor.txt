@@ -1,0 +1,8 @@
+OK   gflow 실행 파일: ~/.local/bin/gflow
+OK   시스템 Chrome
+OK   Gemini 웹 프로필 main: ~/.local/share/gemflow/profiles/main
+OK   Gemini 웹 프로필 backup: ~/.local/share/gemflow/profiles/backup
+INFO GEMINI_API_KEY 없음 — 구독 소진 시 API 대체 불가 (~/.config/gemflow/.env)
+INFO 출력 폴더: ~/gemflow-output
+INFO DB: ~/.local/state/gemflow/gemflow.db
+INFO gflow: {"installed": "0.111.0", "latest_seen": "0.111.0", "previous": null, "updated_at": null, "blocked": []}

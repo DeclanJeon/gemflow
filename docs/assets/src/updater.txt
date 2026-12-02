@@ -1,0 +1,8 @@
+$ gemflow updater status
+{
+  "installed": "0.111.0",
+  "latest_seen": "0.111.0",
+  "previous": null,
+  "updated_at": null,
+  "blocked": []
+}

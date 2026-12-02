@@ -1,0 +1,3 @@
+$ gemflow image 노란 고무 오리, 흰 배경의 미니멀 일러스트 --aspect 1:1 --via gemini_web
+[succeeded] job 05ca23a0 via gemini_web:main
+  ~/gemflow-output/image/2026-12-02/20261202-184223_05ca23a0_gemini_web.jpeg

@@ -1,0 +1,2 @@
+$ gemflow quota
+차단  flow:backup          [waf-rejection] Flow refused 2 submit attempts: PUBLIC_ERROR_UNUSUAL_ACTIVITY (charged: no)  (해제: gemflow unblock flow:backup)
