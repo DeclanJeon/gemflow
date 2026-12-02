@@ -89,3 +89,40 @@ def test_artifact_sidecar_written(tmp_path):
     assert out[0].read_bytes() == b"ID3"
     side = json.loads(out[0].with_suffix(".mp3.json").read_text())
     assert side["prompt"] == "p"
+
+
+def test_store_reads_are_thread_safe_during_writes(tmp_path):
+    """Readers must never see a half-finished transaction or get None/torn rows from the shared connection."""
+    import threading
+
+    s = mk(tmp_path)
+    req = GenRequest(kind="music", prompt="p")
+    jid = s.create_job(req, None, None)
+    aid = s.create_approval(jid, "d", "aistudio", "m", Estimate(0.08, 0.08, "m"), 900)
+    errors: list[str] = []
+    stop = threading.Event()
+
+    def reader():
+        while not stop.is_set():
+            try:
+                a = s.get_approval(aid)
+                assert a is not None and a["expires_at"], "torn approval row"
+                assert s.get_job(jid)["digest"], "torn job row"
+                s.approval_expired(a)
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{type(e).__name__}: {e}")
+                return
+
+    def writer():
+        for i in range(300):
+            s.claim_approval(aid, "mcp", jid, "queued")  # begins/rolls back transactions on the shared connection
+            s.set_job(jid, status="queued")
+
+    readers = [threading.Thread(target=reader) for _ in range(6)]
+    [t.start() for t in readers]
+    w = threading.Thread(target=writer)
+    w.start()
+    w.join()
+    stop.set()
+    [t.join() for t in readers]
+    assert errors == []

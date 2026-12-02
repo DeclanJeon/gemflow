@@ -50,6 +50,19 @@ def _aware(dt: datetime) -> datetime:
 STALE_AFTER = timedelta(hours=2)
 
 
+class _Result:
+    """Rows already fetched under the store lock, with the cursor API the callers use."""
+
+    def __init__(self, rows: list, rowcount: int) -> None:
+        self._rows, self.rowcount = rows, rowcount
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self) -> list:
+        return list(self._rows)
+
+
 class Store:
     def __init__(self, path: Path, clock: Callable[[], datetime] = _utcnow) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -75,9 +88,15 @@ class Store:
     def _now(self) -> str:
         return self.clock().isoformat()
 
-    def _x(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
+    def _x(self, sql: str, args: tuple = ()) -> _Result:
+        """Execute and read every row while holding the lock.
+
+        The connection is shared by all threads; handing back a live cursor would let another
+        thread's transaction interleave with the caller's fetch and yield torn or missing rows.
+        """
         with self._lock:
-            return self._db.execute(sql, args)
+            cur = self._db.execute(sql, args)
+            return _Result(cur.fetchall(), cur.rowcount)
 
     # ---- jobs -------------------------------------------------------------
     def create_job(self, req: GenRequest, via: str | None, account: str | None) -> str:

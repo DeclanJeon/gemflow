@@ -121,3 +121,17 @@ def test_real_gflow_success_documents_parse(tmp_path):
     vid = FlowProvider(Settings(), runner=Runner(0, fx("real_video_ok.json", tmp_path))).generate(
         GenRequest(kind="video", prompt="x"), "main", tmp_path)
     assert isinstance(vid, Success) and vid.files == [tmp_path / "v1.mp4"] and vid.meta["quoted_credits"] == 10
+
+
+def test_video_model_is_pinned_not_the_accounts_ui_selection():
+    p = FlowProvider(Settings(), runner=Runner(0, "{}"))
+    for req in (GenRequest(kind="video", prompt="x"), GenRequest(kind="video", prompt="x", refs=("f.png",))):
+        argv = p.argv(req, "main", Path("/o"))
+        assert argv[argv.index("--model") + 1] == "omni-1.2-flash"
+    custom = FlowProvider(Settings(flow_video_model="veo-lite"), runner=Runner(0, "{}"))
+    argv = custom.argv(GenRequest(kind="video", prompt="x"), "main", Path("/o"))
+    assert argv[argv.index("--model") + 1] == "veo-lite"
+
+
+def test_contract_requires_video_model_option():
+    assert "--model" in CONTRACT[("video", "t2v")] and "--model" in CONTRACT[("video", "i2v")]

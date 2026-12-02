@@ -29,8 +29,8 @@ from gemflow.domain import (
 CONTRACT: dict[tuple[str, str], list[str]] = {
     ("image", "t2i"): ["--model", "--aspect", "--count", "--out", "--profile", "--json"],
     ("image", "i2i"): ["--ref", "--model", "--aspect", "--count", "--out", "--profile", "--json"],
-    ("video", "t2v"): ["--aspect", "--duration", "--profile", "--max-credits", "--out-dir", "--json"],
-    ("video", "i2v"): ["--initial-frame", "--aspect", "--duration", "--profile", "--max-credits",
+    ("video", "t2v"): ["--model", "--aspect", "--duration", "--profile", "--max-credits", "--out-dir", "--json"],
+    ("video", "i2v"): ["--model", "--initial-frame", "--aspect", "--duration", "--profile", "--max-credits",
                        "--out-dir", "--json"],
 }
 
@@ -166,7 +166,8 @@ class FlowProvider:
                 argv = [g, "video", "i2v", "--initial-frame", req.refs[0], req.prompt]
             else:
                 argv = [g, "video", "t2v", req.prompt]
-            argv += ["--max-credits", str(self.settings.flow_max_credits), "--out-dir", str(out_dir)]
+            argv += ["--model", self.settings.flow_video_model,
+                     "--max-credits", str(self.settings.flow_max_credits), "--out-dir", str(out_dir)]
             if req.aspect:
                 argv += ["--aspect", req.aspect]
             if req.duration:
