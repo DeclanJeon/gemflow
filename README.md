@@ -80,6 +80,11 @@ systemd 사용자 타이머 `gemflow-gflow-update.timer`가 30분마다 실행�
 
 설치한 지 72시간 안에 Flow 작업이 실패하면 오류 메시지에 `gemflow updater rollback` 안내가 함께 나옵니다.
 
+## Flow 메모 (실측 2026-12-02)
+
+- **영상은 성공, 이미지는 거절**: main 프로필로 Flow 영상(omni-1.2-flash, 4초, 1280×720, 12 크레딧)을 실제로 만들었습니다. 같은 시간대에 `image t2i`는 두 계정 모두 Google이 `PUBLIC_ERROR_UNUSUAL_ACTIVITY`로 거절했습니다(과금 없음). 그래서 이미지는 Gemini 웹으로 넘어갑니다. 거절된 경로는 `gemflow unblock <계정>`으로 풀 수 있지만, 연속으로 시도하면 봇 점수만 올라갑니다.
+- **영상 모델은 고정합니다.** `--model`을 넘기지 않으면 gflow가 계정의 Flow 화면에 마지막으로 선택된 모델을 쓰고, 그 모델이 지원하는 길이가 달라 실패할 수 있습니다. 기본값은 `omni-1.2-flash`(3~15초)이고 `config.toml`의 `flow_video_model`로 바꿀 수 있습니다.
+
 ## 사용량·비용 기록
 
 - 끝난 작업은 모두 기록됩니다. 구독 경로로 만든 건수, Flow 크레딧(견적), API 달러(실제 토큰 사용량 기반, 없으면 추정)를 남깁니다.
