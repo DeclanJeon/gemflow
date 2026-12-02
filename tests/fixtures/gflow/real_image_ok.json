@@ -1,0 +1,27 @@
+{
+  "status": "ok",
+  "command": "image t2i",
+  "project_id": "proj",
+  "model": "nano2",
+  "count": 1,
+  "images": [
+    {
+      "media_name": "m1",
+      "workflow_id": "w",
+      "seed": 1,
+      "prompt": "p",
+      "model_name_type": "NARWHAL",
+      "aspect_ratio": "IMAGE_ASPECT_RATIO_SQUARE",
+      "dimensions": {
+        "width": 1024,
+        "height": 1024
+      },
+      "fife_url": "https://x",
+      "is_signed_url": false,
+      "local_path": "__OUT__/m1.png"
+    }
+  ],
+  "route": "ui",
+  "visibility": null,
+  "retried": false
+}

@@ -109,3 +109,15 @@ def test_ok_but_missing_file_is_drift(tmp_path):
 
 def test_contract_names():
     assert "--profile" in CONTRACT[("image", "t2i")] and "--max-credits" in CONTRACT[("video", "t2v")]
+
+
+def test_real_gflow_success_documents_parse(tmp_path):
+    """Fixtures were produced by gflow 0.111.0's own json_output builders (no generation, no spend)."""
+    (tmp_path / "m1.png").write_bytes(b"png")
+    (tmp_path / "v1.mp4").write_bytes(b"mp4")
+    img = FlowProvider(Settings(), runner=Runner(0, fx("real_image_ok.json", tmp_path))).generate(
+        GenRequest(kind="image", prompt="x"), "main", tmp_path)
+    assert isinstance(img, Success) and img.files == [tmp_path / "m1.png"] and img.meta["gflow_route"] == "ui" and img.meta["project_id"] == "proj"
+    vid = FlowProvider(Settings(), runner=Runner(0, fx("real_video_ok.json", tmp_path))).generate(
+        GenRequest(kind="video", prompt="x"), "main", tmp_path)
+    assert isinstance(vid, Success) and vid.files == [tmp_path / "v1.mp4"] and vid.meta["quoted_credits"] == 10

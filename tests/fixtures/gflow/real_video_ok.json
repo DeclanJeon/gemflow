@@ -1,0 +1,23 @@
+{
+  "status": "ok",
+  "command": "video t2v",
+  "media_id": "v1",
+  "generation_status": "MEDIA_GENERATION_STATUS_SUCCESSFUL",
+  "succeeded": true,
+  "local_path": "__OUT__/v1.mp4",
+  "failure_reasons": [],
+  "error_message": null,
+  "request": {
+    "model": null,
+    "mode": "t2v",
+    "aspect": "portrait",
+    "duration": null,
+    "resolution": null,
+    "count": 1,
+    "seed": null
+  },
+  "route": "ui",
+  "visibility": null,
+  "retried": false,
+  "quoted_credits": 10
+}
