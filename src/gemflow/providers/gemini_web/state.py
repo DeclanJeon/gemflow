@@ -11,6 +11,7 @@ from pathlib import Path
 from gemflow.domain import AuthRequired, Blocked, ContentRefused, Outcome, QuotaExhausted, Transient
 
 SELECTORS = Path(__file__).with_name("selectors.toml")
+CAPACITY_COOLDOWN_MIN = 15
 
 
 @cache
@@ -43,6 +44,8 @@ def classify(text: str, url: str, now: datetime) -> Outcome | None:
     if "accounts.google.com" in url or "/signin" in url:
         return AuthRequired("Google 로그인 화면")
     low = (text or "").lower()
+    if any(p.lower() in low for p in st["capacity"]):
+        return QuotaExhausted(text.strip()[:200], now + timedelta(minutes=CAPACITY_COOLDOWN_MIN))
     if any(p.lower() in low for p in st["blocked"]):
         return Blocked(text.strip()[:200])
     if any(p.lower() in low for p in st["quota"]):

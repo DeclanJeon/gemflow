@@ -9,6 +9,10 @@ new_chat = "새 채팅"                     # link aria-label
 account_link_prefix = "Google 계정:"      # sidebar footer aria-label "Google 계정: Name(email)"
 done_marker = "옵션 더보기"              # button in a model-response footer once streaming has finished
 
+[mode]
+button = "[data-test-id=bard-mode-menu-button]"
+item_role = "menuitemradio"
+
 [tools]                                   # menuitemcheckbox text under tools_button
 music = "음악 만들기"
 image = "이미지 만들기"
@@ -34,12 +38,14 @@ video = 900
 [states]
 quota = ["한도에 도달", "사용량 한도", "한도를 초과", "한도가 초과", "생성 한도", "limit reached",
          "reached your limit", "usage limit", "더 이상 생성할 수 없", "can't create more", "cannot create more"]
+# Gemini-side overload (not the user's quota): short cooldown, then try the next route.
+capacity = ["최대 용량에 도달", "트래픽이 비정상적으로 높", "at maximum capacity", "traffic is unusually high"]
 blocked = ["unusual activity", "unusual traffic", "비정상적인 활동", "비정상적인 트래픽", "자동화된 쿼리",
            "로봇이 아닙니다", "not a robot"]
 blocked_urls = ["google.com/sorry/", "/recaptcha/"]
 refused = ["만들 수 없습니다", "생성할 수 없습니다", "도와드릴 수 없", "can't help with", "can't create that",
            "i can't create", "안전 가이드라인", "safety guidelines"]
-error = ["문제가 발생했습니다", "오류가 발생했습니다", "something went wrong", "다시 시도해 주세요",
+error = ["오류가 발생한 것 같습니다", "처리하는 데 어려움이 있습니다", "문제가 발생했습니다", "오류가 발생했습니다", "something went wrong", "다시 시도해 주세요",
          "try again later", "please try again"]
 
 # Video tool options (recon 2026-12-02). The tool shows a one-time onboarding dialog and then chips.

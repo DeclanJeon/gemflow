@@ -38,6 +38,9 @@ class Settings:
     gate_wait_s: float = 900.0
     flow_max_credits: int = 100
     flow_image_model: str = "nano2"
+    # Gemini web model mode used for generation ("" = leave whatever the account has). The mode is saved on the
+    # account, and e.g. "심층 분석 (Neon)" cannot call the music/video tools, so we pin one and restore the old one.
+    gemini_web_mode: str = "자동 모드"
     flow_video_model: str = "omni-1.2-flash"  # pinned: without --model gflow uses the account's last UI selection
     submit_jitter_s: tuple[float, float] = (5.0, 15.0)
     quota_retry_hours: float = 5.0

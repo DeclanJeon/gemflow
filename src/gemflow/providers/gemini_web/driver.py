@@ -74,10 +74,9 @@ class GeminiWebProvider:
     def _run(self, req: GenRequest, account: str, out_dir: Path) -> Outcome:
         from playwright.sync_api import sync_playwright
 
-        cfg = config()
-        ui, tools, dl = cfg["ui"], cfg["tools"], cfg["download"]
+        ui = config()["ui"]
         out_dir.mkdir(parents=True, exist_ok=True)
-        with sync_playwright() as pw:
+        with sync_playwright() as pw, browser.watchdog(account, hard_limit_s(req.kind)):
             ctx = browser.launch(pw, account, headless=self.headless)
             try:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
@@ -91,22 +90,56 @@ class GeminiWebProvider:
                     st = classify(txt, page.url, _now())
                     return st or UiDrift("Gemini 입력창을 찾지 못함")
                 time.sleep(browser.jitter(1500))
-                self._choose_tool(page, ui["tools_button"], tools[req.kind])
-                self._dismiss_onboarding(page, req.kind)
-                if req.kind == "video":
-                    self._video_options(page, req)
-                for ref in req.refs:
-                    self._upload(page, ui, Path(ref))
-                editor.click()
-                time.sleep(browser.jitter(400))
-                editor.fill(_prompt_text(req))
-                time.sleep(browser.jitter(800))
-                before = page.locator(ui["response"]).count()
-                page.keyboard.press("Enter")
-                browser.mark_submit(account)
-                return self._await_result(page, req, ui, dl, before, out_dir, cfg["timeouts_s"][req.kind])
+                prev_mode = self._set_mode(page, self.settings.gemini_web_mode)
+                try:
+                    return self._generate_in_page(page, editor, req, account, out_dir)
+                finally:
+                    if prev_mode:
+                        self._restore_mode(page, prev_mode)
             finally:
                 ctx.close()
+
+    def _generate_in_page(self, page, editor, req: GenRequest, account: str, out_dir: Path) -> Outcome:
+        cfg = config()
+        ui, tools, dl = cfg["ui"], cfg["tools"], cfg["download"]
+        self._choose_tool(page, ui["tools_button"], tools[req.kind])
+        self._dismiss_onboarding(page, req.kind)
+        if req.kind == "video":
+            self._video_options(page, req)
+        for ref in req.refs:
+            self._upload(page, ui, Path(ref))
+        editor.click()
+        time.sleep(browser.jitter(400))
+        editor.fill(_prompt_text(req))
+        time.sleep(browser.jitter(800))
+        before = page.locator(ui["response"]).count()
+        page.keyboard.press("Enter")
+        browser.mark_submit(account)
+        return self._await_result(page, req, ui, dl, before, out_dir, cfg["timeouts_s"][req.kind])
+
+    def _set_mode(self, page, wanted: str) -> str | None:
+        """Select ``wanted`` in the model-mode menu. Returns the previous mode's keyword (for restoring) or None."""
+        if not wanted:
+            return None
+        m = config()["mode"]
+        btn = page.locator(m["button"]).first
+        current = btn.inner_text().strip()
+        if current.startswith(wanted) or wanted in current:
+            return None
+        previous = current.split()[0] if current else None
+        btn.click()
+        page.get_by_role(m["item_role"], name=re.compile(re.escape(wanted))).first.click()
+        time.sleep(browser.jitter(900))
+        return previous
+
+    def _restore_mode(self, page, previous: str) -> None:
+        try:
+            m = config()["mode"]
+            page.locator(m["button"]).first.click()
+            page.get_by_role(m["item_role"], name=re.compile(re.escape(previous))).first.click()
+            time.sleep(browser.jitter(600))
+        except Exception:  # noqa: BLE001 - best effort: never turn a finished generation into a failure
+            pass
 
     def _choose_tool(self, page, tools_button: str, item: str) -> None:
         page.get_by_role("button", name=tools_button).first.click()
@@ -205,6 +238,11 @@ class GeminiWebProvider:
             files.append(dest)
             time.sleep(browser.jitter(1200))
         return files
+
+
+def hard_limit_s(kind: str) -> int:
+    """Absolute cap for one generation: the kind's own wait plus time for setup and download."""
+    return int(config()["timeouts_s"][kind]) + 300
 
 
 def _now() -> datetime:

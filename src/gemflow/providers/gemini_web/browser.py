@@ -6,6 +6,8 @@ import contextlib
 import fcntl
 import os
 import random
+import subprocess
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -68,6 +70,30 @@ def pace(account: str, lo: float, hi: float, state: Path | None = None, now=time
 
 def mark_submit(account: str, state: Path | None = None, now=time.time) -> None:
     (state or _pace_file(account)).write_text(str(now()))
+
+
+def kill_argv(account: str) -> list[str]:
+    return ["pkill", "-f", f"--user-data-dir={profile_dir(account)}"]
+
+
+def _kill(account: str) -> None:
+    subprocess.run(kill_argv(account), check=False)
+
+
+@contextlib.contextmanager
+def watchdog(account: str, limit_s: float, kill=_kill) -> Iterator[None]:
+    """Hard wall-clock cap for one browser session.
+
+    Playwright's sync API is not thread-safe, so on expiry we kill this profile's Chrome from outside;
+    the blocked Playwright call then raises in the worker thread. Cancelled on normal exit.
+    """
+    timer = threading.Timer(limit_s, kill, args=(account,))
+    timer.daemon = True
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
 
 
 def jitter(base_ms: float) -> float:

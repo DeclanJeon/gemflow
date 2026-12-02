@@ -1,3 +1,4 @@
+import pytest
 from datetime import datetime
 
 from gemflow.domain import AuthRequired, Blocked, ContentRefused, QuotaExhausted
@@ -41,3 +42,27 @@ def test_parse_reset_variants():
     r = parse_reset("오전 0:30", NOW)
     assert r.day == 3  # earlier than now -> tomorrow
     assert parse_reset("no time here", NOW) is None
+
+
+def test_generic_gemini_failure_is_transient_not_drift():
+    from gemflow.domain import Transient
+
+    out = classify("요청을 처리하는 데 어려움이 있습니다. 대신 다른 것을 도와드릴까요?",
+                   "https://gemini.google.com/app/x", NOW)
+    assert isinstance(out, Transient)
+
+
+@pytest.mark.parametrize("text", ["오류가 발생한 것 같습니다. 다른 작업을 도와드릴까요?", "문제가 발생했습니다 (4)"])
+def test_more_gemini_error_phrases_are_transient(text):
+    from gemflow.domain import Transient
+
+    assert isinstance(classify(text, "https://gemini.google.com/app/x", NOW), Transient)
+
+
+def test_gemini_capacity_message_is_a_short_quota_cooldown():
+    from datetime import timedelta
+
+    out = classify("죄송합니다. 현재 동영상 생성 트래픽이 비정상적으로 높아 최대 용량에 도달했습니다. 나중에 다시 시도해 주세요.",
+                   "https://gemini.google.com/app/x", NOW)
+    assert isinstance(out, QuotaExhausted)  # falls through to the next route instead of hammering the same one
+    assert out.reset_at is not None and timedelta(minutes=10) <= out.reset_at - NOW.astimezone() <= timedelta(minutes=20)
