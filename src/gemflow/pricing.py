@@ -51,8 +51,8 @@ def actual_cost(model: str, usage: dict | None) -> float | None:
     if not rates or not isinstance(usage, dict):
         return None
     outs = usage.get("output_tokens_by_modality") or []
-    if not outs and "total_output_tokens" not in usage:
-        return None
+    if not outs:
+        return None  # without a per-modality breakdown the output rate is unknowable: do not claim "actual"
     cost = float(usage.get("total_input_tokens") or 0) * rates.get("in", 0)
     for o in outs:
         cost += float(o.get("tokens") or 0) * rates.get(str(o.get("modality")), rates.get("text", 0))

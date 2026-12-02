@@ -92,7 +92,7 @@ class GeminiWebProvider:
                     return st or UiDrift("Gemini 입력창을 찾지 못함")
                 time.sleep(browser.jitter(1500))
                 self._choose_tool(page, ui["tools_button"], tools[req.kind])
-                self._dismiss_onboarding(page)
+                self._dismiss_onboarding(page, req.kind)
                 if req.kind == "video":
                     self._video_options(page, req)
                 for ref in req.refs:
@@ -117,8 +117,10 @@ class GeminiWebProvider:
         entry.click()
         time.sleep(browser.jitter(900))
 
-    def _dismiss_onboarding(self, page) -> None:
-        btn = page.get_by_role("button", name=config()["video_ui"]["onboarding_button"])
+    def _dismiss_onboarding(self, page, kind: str) -> None:
+        if kind != "video":  # only the video tool shows this dialog; elsewhere the label could be an unrelated promo
+            return
+        btn = page.locator("[role='dialog']").get_by_role("button", name=config()["video_ui"]["onboarding_button"])
         try:
             btn.first.wait_for(state="visible", timeout=3_000)
         except Exception:  # noqa: BLE001 - no dialog this time

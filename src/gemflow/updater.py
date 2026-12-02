@@ -152,10 +152,12 @@ class Updater:
             fails.append(f"오류 JSON 해석 불가: {out[:200]}")
         code, out, _ = self._gflow("models", "--json")
         try:
-            models = json.loads(out)["image"]["models"]
-            aliases = {a for m in models for a in m.get("aliases", [])} | {m.get("name") for m in models}
-            if self.settings.flow_image_model not in aliases:
-                fails.append(f"이미지 모델 '{self.settings.flow_image_model}' 사라짐")
+            doc = json.loads(out)
+            for kind, wanted in (("image", self.settings.flow_image_model), ("video", self.settings.flow_video_model)):
+                models = doc[kind]["models"]
+                names = {a for m in models for a in m.get("aliases", [])} | {m.get("name") for m in models}
+                if wanted not in names:
+                    fails.append(f"{kind} 모델 '{wanted}' 사라짐 (gemflow 설정 flow_{kind}_model)")
         except (ValueError, KeyError, TypeError):
             fails.append("`gflow models --json` 해석 불가")
         return fails
@@ -172,6 +174,10 @@ class Updater:
             return self._run()
 
     def _run(self) -> dict:
+        if (recovered := self._recover()) is not None:
+            self.store.meta_set("gflow_installing", "")
+            return recovered
+        self.store.meta_set("gflow_installing", "")
         cur = self.installed_version()
         if cur is None:
             self.notify("gflow 버전을 확인할 수 없음 (설치가 없거나 깨짐) — `uv tool install gflow-cli` 확인 필요")
@@ -192,6 +198,42 @@ class Updater:
             return {"result": "deferred", "reason": str(e), "installed": cur, "latest": latest}
 
     def _update(self, cur: str, latest: str) -> dict:
+        # Crash safety: if we die between install and verify, the next run finds this marker and recovers.
+        self.store.meta_set("gflow_installing", json.dumps({"from": cur, "to": latest}))
+        try:
+            return self._update_inner(cur, latest)
+        finally:
+            self.store.meta_set("gflow_installing", "")
+
+    def _recover(self) -> dict | None:
+        marker = self.store.meta_get("gflow_installing")
+        if not marker:
+            return None
+        try:
+            m = json.loads(marker)
+            frm, to = m["from"], m["to"]
+        except (ValueError, KeyError, TypeError):
+            self.store.meta_set("gflow_installing", "")
+            return None
+        try:
+            with update_window():
+                cur = self.installed_version()
+                if cur == frm:
+                    return None
+                if cur == to and not self.verify(to):
+                    self.store.meta_set("gflow_prev", frm)
+                    self.store.meta_set("gflow_current", to)
+                    return None
+                self._set_blocked(self.blocked() | {to})
+                if self.install(frm) and self.installed_version() == frm:
+                    self.notify(f"이전 업데이트가 중단되어 gflow {frm}로 복구함 ({to} 차단)")
+                    return {"result": "rolled-back", "installed": frm, "latest": to, "failures": ["중단된 업데이트 복구"]}
+                self.notify(f"중단된 gflow 업데이트 복구 실패 — uv tool install gflow-cli=={frm} --force")
+                return {"result": "rollback-failed", "installed": self.installed_version(), "latest": to}
+        except GateBusy:
+            return {"result": "deferred", "reason": "작업 진행 중 — 복구 대기"}
+
+    def _update_inner(self, cur: str, latest: str) -> dict:
         if not self.install(latest):
             self.notify(f"gflow {latest} 설치 실패 — {cur} 유지")
             return {"result": "install-failed", "installed": cur, "latest": latest}
@@ -213,6 +255,18 @@ class Updater:
         return {"result": "updated", "version": latest, "previous": cur}
 
     def rollback(self) -> dict:
+        import fcntl
+
+        lock = paths.ensure(paths.state_dir()) / "updater.lock"
+        with open(lock, "w") as fh:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with update_window():
+                    return self._rollback()
+            except (BlockingIOError, GateBusy):
+                return {"result": "deferred", "reason": "작업 또는 다른 업데이트 진행 중"}
+
+    def _rollback(self) -> dict:
         prev = self.store.meta_get("gflow_prev")
         cur = self.installed_version()
         if not prev or prev == cur:

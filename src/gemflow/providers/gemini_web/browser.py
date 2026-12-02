@@ -88,6 +88,7 @@ def launch(pw, account: str, headless: bool = False):
         viewport=VIEWPORT,
         locale=os.environ.get("GEMFLOW_LOCALE", "ko-KR"),
         accept_downloads=True,
+        downloads_path=str(paths.ensure(tmp / "downloads")),
         ignore_default_args=["--enable-automation", "--no-sandbox"],
         args=[
             "--disable-blink-features=AutomationControlled",

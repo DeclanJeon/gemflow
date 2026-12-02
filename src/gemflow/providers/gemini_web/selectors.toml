@@ -21,7 +21,7 @@ image = "원본 크기 이미지 다운로드"
 video = "다운로드"                        # legacy substring (kept for reference)
 # Regex for the video download button. Must NOT match the track ("트랙 다운로드") or
 # image ("이미지 다운로드") buttons: the response must also contain a <video> and no audio track button.
-video_pattern = "^(?!.*(트랙|이미지|image|track)).*(동영상|영상|video|다운로드|download)"
+video_pattern = "^(?!.*(트랙|이미지|image|track|공유|share|재생|play|수정|edit|settings|중$|downloading)).*(다운로드|download)"
 
 [timeouts_s]
 music = 420

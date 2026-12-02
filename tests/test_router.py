@@ -56,7 +56,7 @@ def test_quota_falls_through_and_is_remembered(env):
     provs["gemini_web"].outcomes = {"main": [QuotaExhausted("limit")]}
     res = r.run(job(store))
     assert res.route == "gemini_web:backup"
-    assert store.quota_blocked_until("gemini_web:main") == clock.t + timedelta(hours=5)
+    assert store.quota_blocked_until("gemini_web:main:music") == clock.t + timedelta(hours=5)
     provs["gemini_web"].calls.clear()
     r.run(job(store, prompt="second"))
     assert provs["gemini_web"].calls == [("backup", "second")]

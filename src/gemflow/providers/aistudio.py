@@ -110,7 +110,7 @@ class AiStudioProvider:
             body["response_format"] = rf
         files: list[Path] = []
         text: str | None = None
-        usage: Any = None
+        usages: list[dict | None] = []
         try:
             for i in range(max(1, req.count) if req.kind == "image" else 1):
                 res = client.interactions.create(**body)
@@ -124,17 +124,33 @@ class AiStudioProvider:
                 f.write_bytes(base64.b64decode(out.data))
                 files.append(f)
                 text = getattr(res, "output_text", None) or text
-                usage = getattr(res, "usage", None)
+                u = getattr(res, "usage", None)
+                usages.append(u.model_dump() if hasattr(u, "model_dump") else (u if isinstance(u, dict) else None))
         except Exception as e:  # noqa: BLE001 - classified below
             if not files:
                 return _classify(e)
+            # the failed call may still have been billed: never claim an "actual" cost for a partial result
             partial = f"{len(files)}/{req.count}"
             return Success(files=files, text=text, meta={"model": body["model"], "partial": partial,
                                                          "partial_error": str(_classify(e))})
         meta = {"model": body["model"]}
-        if usage is not None:
-            meta["usage"] = usage.model_dump() if hasattr(usage, "model_dump") else str(usage)
+        if merged := _merge_usage(usages):
+            meta["usage"] = merged
         return Success(files=files, text=text, meta=meta)
+
+
+def _merge_usage(usages: list[dict | None]) -> dict | None:
+    """Sum the usage blocks of several calls; ``None`` if any call reported none (cost then stays an estimate)."""
+    if not usages or any(u is None for u in usages):
+        return None
+    merged: dict = {"total_input_tokens": 0, "output_tokens_by_modality": []}
+    by: dict[str, int] = {}
+    for u in usages:
+        merged["total_input_tokens"] += int(u.get("total_input_tokens") or 0)
+        for o in u.get("output_tokens_by_modality") or []:
+            by[str(o.get("modality"))] = by.get(str(o.get("modality")), 0) + int(o.get("tokens") or 0)
+    merged["output_tokens_by_modality"] = [{"modality": m, "tokens": t} for m, t in by.items()]
+    return merged
 
 
 def _classify(e: Exception) -> Outcome:

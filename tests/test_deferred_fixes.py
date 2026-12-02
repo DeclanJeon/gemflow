@@ -42,15 +42,6 @@ def test_m1_flow_video_quota_does_not_block_flow_images(env):
     assert res.route == "flow:main" and provs["flow"].calls == [("main", "img")]
 
 
-def test_m1_gemini_web_quota_is_shared_across_kinds(env):
-    r, store, provs, _ = env
-    provs["gemini_web"].outcomes = {"main": [QuotaExhausted()]}
-    r.run(job(store, kind="music"))
-    provs["gemini_web"].calls.clear()
-    r.run(job(store, kind="image", via="gemini_web", prompt="i"))
-    assert provs["gemini_web"].calls == [("backup", "i")]
-
-
 # M2 ---------------------------------------------------------------------------
 def test_m2_non_retryable_transient_runs_once(env):
     r, store, provs, _ = env

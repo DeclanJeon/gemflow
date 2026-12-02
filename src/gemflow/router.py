@@ -89,8 +89,10 @@ class Router:
 
     # ---- execution --------------------------------------------------------
     def _quota_key(self, route: Route, kind: str) -> str:
-        # Flow meters video (credits) and images (daily quota) separately; Gemini web shares one limit.
-        return f"{route.key}:{kind}" if route.provider == "flow" else route.key
+        # Per kind for both surfaces: Flow meters video (credits) and images (daily quota) separately, and
+        # Gemini web may cap video apart from music/images. If a limit is in fact shared, the worst case is
+        # one cheap extra attempt that returns QuotaExhausted (no spend) and is then remembered for that kind.
+        return f"{route.key}:{kind}"
 
     def _gated(self, job_id: str, fn):
         try:
@@ -130,6 +132,7 @@ class Router:
                 notes.append(f"{route.key}: 계정 차단")
                 continue
             usable += 1
+            self.store.set_job(job_id, status="running")  # heartbeat: keeps a long multi-route run from looking stale
             qkey = self._quota_key(route, req.kind)
             if until := self.store.quota_blocked_until(qkey):
                 self.store.add_attempt(job_id, route.key, "skipped", f"한도 소진(회복 예상 {until.isoformat()})")
@@ -192,8 +195,9 @@ class Router:
             return JobResult(jid, "rejected", EXIT["usage"], detail="승인을 사용할 수 없음 (이미 처리 중이거나 대체됨)")
         route = Route(a["route"])
         try:
-            return self._gated(jid, lambda: self._metered_call(
-                jid, req, route, self.providers[route.provider], self.store.get_approval(approval_id)))
+            # No update gate here: the AI Studio call does not depend on the installed gflow.
+            return self._metered_call(jid, req, route, self.providers[route.provider],
+                                      self.store.get_approval(approval_id))
         except BaseException as e:
             self.store.set_job(jid, status="failed", exit_code=1, detail=f"중단됨: {type(e).__name__}"[:300])
             raise
@@ -247,7 +251,7 @@ class Router:
         if isinstance(out, Success):
             actual = pricing.actual_cost(out.meta.get("model") or a["model"], out.meta.get("usage"))
             return self._succeed(job_id, req, route, prov, out, a, actual if actual is not None else a["usd_high"],
-                                 actual is not None)
+                                 actual is not None)  # unknown price (usd_high == 0) is flagged inside _succeed
         if not isinstance(out, Unsupported):
             # the call was made under a consumed approval; we cannot prove it was not billed
             self.store.add_spend(job_id, a["id"], a["model"], a["usd_high"], "unknown")
@@ -275,8 +279,9 @@ class Router:
         }
         saved = artifacts.save(out_dir, job_id, route.provider, out.files, sidecar)
         if usd is not None:
-            self.store.add_spend(job_id, approval["id"], approval["model"], usd,
-                                 "actual" if is_actual else "estimated")
+            # a $0 "estimate" means we have no price for this model: say so instead of recording a free call
+            status = "actual" if is_actual else ("estimated" if usd > 0 else "unknown")
+            self.store.add_spend(job_id, approval["id"], approval["model"], usd, status)
         self.store.add_usage(job_id, route.key, req.kind, prov.billing, "succeeded", usd or 0.0,
                              out.meta.get("quoted_credits"))
         shutil.rmtree(self._tmp(job_id), ignore_errors=True)

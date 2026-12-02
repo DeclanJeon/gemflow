@@ -10,7 +10,8 @@ from gemflow.updater import Updater
 HELP_ALL = " ".join(o for opts in CONTRACT.values() for o in opts)
 PROBE = json.dumps({"status": "fail", "error": {"type": "https://gflow-cli.dev/errors/bad-parameter",
                     "charged": "no", "exit_code": 2, "exit_code_legacy": 2}})
-MODELS = json.dumps({"image": {"models": [{"name": "NARWHAL", "aliases": ["nano2"]}]}, "video": {"models": []}})
+MODELS = json.dumps({"image": {"models": [{"name": "NARWHAL", "aliases": ["nano2"]}]},
+                     "video": {"models": [{"name": "omni_1_2_flash", "aliases": ["omni-1.2-flash", "omni-1.2"]}]}})
 
 
 class Resp:

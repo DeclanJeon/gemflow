@@ -77,13 +77,19 @@ class Store:
         self._backfill_usage()
 
     def _backfill_usage(self) -> None:
-        """One-off: DBs created before the usage ledger get their finished jobs copied in."""
-        if self._x("SELECT COUNT(*) c FROM usage").fetchone()["c"]:
-            return
-        self._x(
-            "INSERT INTO usage(job_id,route,kind,billing,status,usd,flow_credits,at)"
-            " SELECT id, route, kind, CASE WHEN route LIKE 'aistudio%' THEN 'metered' ELSE 'subscription' END,"
-            " status, 0, NULL, updated_at FROM jobs WHERE status IN ('succeeded','failed','held')")
+        """One-off: DBs created before the usage ledger get their finished jobs copied in (atomically,
+        so several processes opening a legacy DB at once cannot each copy them)."""
+
+        def body():
+            if self._db.execute("SELECT COUNT(*) FROM usage").fetchone()[0]:
+                return False
+            self._db.execute(
+                "INSERT INTO usage(job_id,route,kind,billing,status,usd,flow_credits,at)"
+                " SELECT id, route, kind, CASE WHEN route LIKE 'aistudio%' THEN 'metered' ELSE 'subscription' END,"
+                " status, 0, NULL, updated_at FROM jobs WHERE status IN ('succeeded','failed','held')")
+            return True
+
+        self._tx(body)
 
     def _now(self) -> str:
         return self.clock().isoformat()
@@ -157,6 +163,13 @@ class Store:
 
         self._tx(body)
         return result[0]
+
+    def requeue(self, job_id: str) -> bool:
+        """failed/held/needs_approval -> queued, only if still in one of those states (atomic)."""
+        cur = self._x(
+            "UPDATE jobs SET status='queued', updated_at=? WHERE id=? AND status IN ('failed','held','needs_approval')",
+            (self._now(), job_id))
+        return cur.rowcount == 1
 
     def fail_stale(self, older_than: timedelta = STALE_AFTER) -> int:
         cutoff = (self.clock() - older_than).isoformat()
@@ -299,7 +312,10 @@ class Store:
         return r["reason"] if r else None
 
     def unblock_account(self, account: str) -> None:
-        self._x("DELETE FROM blocks WHERE account=? OR account LIKE ?", (account, f"%:{account}"))
+        suffix = f":{account}"
+        # exact, case-sensitive match (LIKE would treat '_' and '%' as wildcards and ignore case)
+        self._x("DELETE FROM blocks WHERE account=? OR (length(account) > ? AND substr(account, -?) = ?)",
+                (account, len(suffix), len(suffix), suffix))
 
     def block_rows(self) -> list[dict]:
         return [dict(r) for r in self._x("SELECT * FROM blocks").fetchall()]

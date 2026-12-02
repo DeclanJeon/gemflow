@@ -95,7 +95,8 @@ class Service:
             return JobResult(jid, "rejected", EXIT["usage"], detail="작업 없음")
         if job["status"] in ("running", "queued", "succeeded"):
             return self.job(job["id"], note=f"재시도 불가 상태: {job['status']}")
-        self.store.set_job(job["id"], status="queued")
+        if not self.store.requeue(job["id"]):
+            return self.job(job["id"], note="이미 다른 곳에서 재시도 중이거나 상태가 바뀜")
         return self.router.run(job["id"], approver)
 
     def job(self, jid: str, note: str = "") -> JobResult:
