@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
+from pathlib import Path
 
 import click
 
@@ -272,6 +274,28 @@ def auth_import(account, gflow_profile, force):
     click.echo(f"계정 등록: {account}")
 
 
+def _run_interactive(argv: list[str]) -> int:
+    return subprocess.call(argv)
+
+
+@auth.command("flow")
+@click.option("--account", required=True)
+def auth_flow(account):
+    """Flow(gflow)에 로그인: gflow의 로그인 창을 연다. 끝나면 `auth import`로 Gemini 웹 프로필에 복사."""
+    from gemflow import gflow_bin
+    from gemflow.config import Settings
+
+    s = Settings.load()
+    try:
+        s.add_account(account)
+    except ValueError as e:
+        raise click.UsageError(str(e)) from None
+    code = _run_interactive([gflow_bin.resolve(s), "auth", "login", "--profile", s.gflow_profile(account)])
+    if code == 0:
+        click.echo(f"Flow 로그인 완료. 이어서: gemflow auth import --account {account}")
+    sys.exit(code)
+
+
 @auth.command("login")
 @click.option("--account", required=True)
 def auth_login(account):
@@ -384,7 +408,11 @@ def doctor(live):
         ok = ok and good
         click.echo(("OK   " if good else "FAIL ") + msg)
 
-    line(bool(_sh.which(s.gflow_bin)), f"gflow 실행 파일: {_sh.which(s.gflow_bin)}")
+    from gemflow import gflow_bin
+
+    exe = gflow_bin.resolve(s)
+    kind = "gemflow와 함께 설치된 gflow" if gflow_bin.is_bundled(s) else ("설정한 gflow" if s.gflow_bin else "PATH의 gflow")
+    line(bool(_sh.which(exe) or Path(exe).is_file()), f"{kind}: {exe}")
     line(bool(_sh.which("google-chrome") or _sh.which("google-chrome-stable")), "시스템 Chrome")
     if not s.accounts:
         line(False, "등록된 계정 없음 — gemflow auth import --account NAME (또는 auth login / accounts add)")

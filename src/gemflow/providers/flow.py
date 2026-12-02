@@ -11,6 +11,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+from gemflow import gflow_bin
 from gemflow.config import Settings
 from gemflow.domain import (
     AuthRequired,
@@ -150,7 +151,7 @@ class FlowProvider:
         return None
 
     def argv(self, req: GenRequest, account: str, out_dir: Path) -> list[str]:
-        g = self.settings.gflow_bin
+        g = gflow_bin.resolve(self.settings)
         profile = self.settings.gflow_profile(account)
         if req.kind == "image":
             sub = "i2i" if req.refs else "t2i"

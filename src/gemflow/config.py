@@ -66,7 +66,7 @@ class Settings:
     submit_jitter_s: tuple[float, float] = (5.0, 15.0)
     quota_retry_hours: float = 5.0
     notify: bool = True
-    gflow_bin: str = "gflow"
+    gflow_bin: str = ""  # "" = the gflow installed together with gemflow (see gemflow.gflow_bin); else a path
 
     def gflow_profile(self, account: str) -> str:
         return self.gflow_profiles.get(account, account)

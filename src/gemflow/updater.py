@@ -12,7 +12,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from gemflow import paths
+from gemflow import gflow_bin, paths
 from gemflow.config import Settings
 from gemflow.gate import GateBusy, update_window
 from gemflow.providers.flow import CONTRACT, Runner, gflow_env, subprocess_runner
@@ -53,7 +53,7 @@ class Updater:
 
     # ---- facts --------------------------------------------------------------
     def _gflow(self, *args: str, timeout: float = 120) -> tuple[int, str, str]:
-        return self.runner([self.settings.gflow_bin, *args], gflow_env(), timeout)
+        return self.runner([gflow_bin.resolve(self.settings), *args], gflow_env(), timeout)
 
     def installed_version(self) -> str | None:
         code, out, _ = self._gflow("--version", timeout=60)
@@ -121,7 +121,7 @@ class Updater:
 
     # ---- actions --------------------------------------------------------------
     def install(self, v: str) -> bool:
-        code, _, err = self.runner(["uv", "tool", "install", f"gflow-cli=={v}", "--force"], gflow_env(), 600)
+        code, _, err = self.runner(gflow_bin.install_argv(v, self.settings), gflow_env(), 600)
         return code == 0
 
     def verify(self, v: str) -> list[str]:

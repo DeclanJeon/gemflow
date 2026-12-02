@@ -4,7 +4,7 @@
 
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-192%20passed-3fb950?logo=pytest&logoColor=white">
+  <img alt="tests" src="https://img.shields.io/badge/tests-222%20passed-3fb950?logo=pytest&logoColor=white">
   <img alt="Gemini" src="https://img.shields.io/badge/Gemini-subscription--first-8E75B2?logo=googlegemini&logoColor=white">
   <img alt="Google Flow" src="https://img.shields.io/badge/Google%20Flow-via%20gflow-ff8a3d">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-stdio-7c5cff">
@@ -43,7 +43,7 @@
 | 🔄 **gflow 자동 업데이트** | GitHub에 새 릴리스가 나오면 설치하고 점검합니다. 실패하면 이전 버전으로 되돌립니다. |
 | 📊 **사용량·비용 기록** | 구독 사용 건수, Flow 크레딧, API 달러를 모두 남깁니다. |
 
-> gflow는 포크하지 않고 `--json` 출력만 읽습니다. gflow가 업데이트되어도 그대로 따라갑니다.
+> **gflow는 gemflow와 함께 설치됩니다.** 따로 설치할 필요가 없습니다. gflow 코드를 복사하거나 고쳐 쓰지 않고 `--json` 출력만 읽기 때문에, gflow가 업데이트되어도 그대로 따라갑니다.
 
 ## 🖼️ 이렇게 쓴다
 
@@ -127,20 +127,21 @@ flowchart LR
 
 ## 🚀 빠른 시작
 
-필요한 것: Python 3.12+, [uv](https://docs.astral.sh/uv/), 시스템 Chrome, 설치된 [gflow](https://github.com/ffroliva/gflow-cli), Gemini 유료 플랜 Google 계정(그 계정으로 Flow에 로그인한 gflow 프로필).
+필요한 것: Python 3.12+, [uv](https://docs.astral.sh/uv/), 시스템 Chrome, Gemini 유료 플랜 Google 계정. [gflow](https://github.com/ffroliva/gflow-cli)(Google Flow 드라이버)는 gemflow의 의존성이라 **함께 설치**됩니다.
 
 > 처음에는 등록된 계정이 **하나도 없습니다.** 계정 이름은 아무 이름이나 쓸 수 있고(영문·숫자·`-`·`_`, 32자까지) `~/.config/gemflow/accounts.toml`에 저장됩니다.
 
 ```bash
-# 1. 설치
-git clone https://github.com/DeclanJeon/gemflow && cd gemflow
-uv tool install -e .
+# 1. 설치 — gflow도 같은 환경에 함께 설치됩니다
+uv tool install git+https://github.com/DeclanJeon/gemflow
+#    (개발용: git clone 후 `uv tool install -e .`)
 
-# 2. 계정 등록 — 로그인된 gflow 프로필을 Gemini 웹 프로필로 복사 (또는: gemflow auth login --account main)
-#    먼저 등록한 계정이 우선순위가 높습니다. 계정 이름과 gflow 프로필 이름이 다르면 --gflow-profile 로 연결합니다.
-gemflow auth import --account main                       # gflow 프로필 'main'을 복사
-gemflow auth import --account backup --gflow-profile work # (선택) 두 번째 계정
+# 2. 계정 등록 — 먼저 등록한 계정이 우선순위가 높습니다
+gemflow auth flow --account main      # Flow(gflow) 로그인: 브라우저 창에서 Google 계정으로 로그인
+gemflow auth import --account main    # 그 로그인 세션을 Gemini 웹 프로필로 복사
 gemflow accounts list
+#    이미 gflow를 쓰고 있다면 위 첫 줄은 건너뛰고 import만 하면 됩니다.
+#    계정 이름과 gflow 프로필 이름이 다르면: gemflow auth import --account main --gflow-profile work
 
 # 3. 점검 (한도·비용을 쓰지 않음)
 gemflow doctor
@@ -196,7 +197,7 @@ pi, Claude Code 같은 MCP 클라이언트의 설정에 추가합니다.
 
 ## 🔄 gflow 자동 업데이트
 
-systemd 사용자 타이머 `gemflow-gflow-update.timer`가 30분마다 실행됩니다.
+systemd 사용자 타이머 `gemflow-gflow-update.timer`가 30분마다 실행됩니다. gemflow와 함께 설치된 gflow를 같은 환경 안에서 올립니다(`uv pip install gflow-cli==X`). 설정에서 `gflow_bin`으로 다른 gflow를 지정했거나 따로 설치된 gflow를 쓰면 그쪽(`uv tool install`)을 올립니다.
 
 ```mermaid
 flowchart TD
@@ -206,7 +207,7 @@ flowchart TD
     P -->|아니오| Z
     P -->|예| W{"작업 중?<br/>gemflow · gflow 생성 · 프로필 잠금"}
     W -->|예| D([다음 회차로 미룸])
-    W -->|아니오| I["uv tool install<br/>gflow-cli==X"]
+    W -->|아니오| I["gflow-cli==X 설치<br/>(gemflow 환경 안)"]
     I --> V{"과금 없는 점검 6가지"}
     V -->|통과| OK(["✅ 알림: 업데이트 완료"])
     V -->|실패| R["이전 버전 재설치<br/>+ 해당 버전 차단 + 알림"]
@@ -261,7 +262,7 @@ flowchart TD
 
 ```bash
 uv sync
-uv run pytest -q                              # 192 tests (실제 브라우저·유료 API는 쓰지 않음)
+uv run pytest -q                              # 222 tests (실제 브라우저·유료 API는 쓰지 않음)
 uv run python scripts/make_readme_assets.py   # 이 문서의 배너·스크린샷 다시 만들기
 ```
 
