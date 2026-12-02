@@ -53,7 +53,9 @@ class GeminiWebProvider:
         return None
 
     def generate(self, req: GenRequest, account: str | None, out_dir: Path) -> Outcome:
-        account = account or self.settings.accounts[0]
+        account = account or (self.settings.accounts[0] if self.settings.accounts else None)
+        if not account:
+            return Unsupported("계정이 없습니다 — gemflow auth import|login --account NAME")
         if not (browser.profile_dir(account) / "Default").exists():
             return AuthRequired(f"Gemini 웹 프로필 없음 — `gemflow auth login --account {account}` "
                                 f"또는 `gemflow auth import --account {account}`")

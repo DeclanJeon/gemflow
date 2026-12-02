@@ -48,13 +48,17 @@ def _run(req: GenRequest, via, account, as_json) -> None:
         raise click.UsageError(str(e)) from None
     svc = _service()
     approver = _tty_approver if (sys.stdin.isatty() and not as_json) else None
-    _emit(svc.submit(req, via=via, account=account, approver=approver), as_json)
+    try:
+        res = svc.submit(req, via=via, account=account, approver=approver)
+    except ValueError as e:  # includes NoAccountsError
+        raise click.UsageError(str(e)) from None
+    _emit(res, as_json)
 
 
 _common = [
     click.option("--via", type=click.Choice(["gemini_web", "flow", "api"]), default=None,
                  help="경로 고정 (api여도 승인은 받음)"),
-    click.option("--account", default=None, help="계정 고정 (main|backup)"),
+    click.option("--account", default=None, help="이 계정만 사용 (gemflow accounts list 참고)"),
     click.option("--json", "as_json", is_flag=True, help="JSON 출력, 승인 질문 없음"),
 ]
 
@@ -206,6 +210,49 @@ def auth():
     """Gemini 웹 로그인 관리."""
 
 
+@main.group()
+def accounts():
+    """계정 등록 관리 (등록 순서 = 우선순위)."""
+
+
+@accounts.command("list")
+@click.option("--json", "as_json", is_flag=True)
+def accounts_list(as_json):
+    from gemflow.config import Settings
+
+    s = Settings.load()
+    rows = [{"name": a, "gflow_profile": s.gflow_profile(a), "priority": i + 1} for i, a in enumerate(s.accounts)]
+    if as_json:
+        click.echo(json.dumps(rows, ensure_ascii=False, indent=2))
+    elif not rows:
+        click.echo("계정이 없습니다. `gemflow auth import --account NAME` 또는 `gemflow accounts add NAME`")
+    else:
+        for r in rows:
+            click.echo(f"{r['priority']}. {r['name']}  (gflow 프로필: {r['gflow_profile']})")
+
+
+@accounts.command("add")
+@click.argument("name")
+@click.option("--gflow-profile", default=None, help="gflow 프로필 이름 (기본: 계정 이름과 같음)")
+def accounts_add(name, gflow_profile):
+    """계정을 등록만 한다 (로그인 세션은 auth import|login으로 따로 만든다)."""
+    from gemflow.config import Settings
+
+    try:
+        added = Settings.load().add_account(name, gflow_profile)
+    except ValueError as e:
+        raise click.UsageError(str(e)) from None
+    click.echo(f"{'등록' if added else '이미 있음'}: {name}")
+
+
+@accounts.command("remove")
+@click.argument("name")
+def accounts_remove(name):
+    from gemflow.config import Settings
+
+    click.echo(f"제거: {name}" if Settings.load().remove_account(name) else f"없는 계정: {name}")
+
+
 @auth.command("import")
 @click.option("--account", required=True)
 @click.option("--gflow-profile", default=None, help="기본: 같은 이름의 gflow 프로필")
@@ -215,8 +262,14 @@ def auth_import(account, gflow_profile, force):
     from gemflow.config import Settings
     from gemflow.providers.gemini_web import auth as wauth
 
-    src = gflow_profile or Settings.load().gflow_profile(account)
-    click.echo(f"복사 완료: {wauth.import_from_gflow(account, src, force=force)}")
+    settings = Settings.load()
+    try:
+        src = gflow_profile or settings.gflow_profile(account)
+        click.echo(f"복사 완료: {wauth.import_from_gflow(account, src, force=force)}")
+        settings.add_account(account, gflow_profile)
+    except ValueError as e:
+        raise click.UsageError(str(e)) from None
+    click.echo(f"계정 등록: {account}")
 
 
 @auth.command("login")
@@ -225,8 +278,12 @@ def auth_login(account):
     """Chrome 창을 열어 직접 로그인."""
     from gemflow.providers.gemini_web import auth as wauth
 
+    from gemflow.config import Settings
+
     ok = wauth.login(account)
-    click.echo("로그인 확인됨" if ok else "로그인 감지 실패")
+    if ok:
+        Settings.load().add_account(account)
+    click.echo("로그인 확인됨, 계정 등록" if ok else "로그인 감지 실패")
     sys.exit(0 if ok else 3)
 
 
@@ -237,7 +294,10 @@ def auth_status(account):
     from gemflow.config import Settings
     from gemflow.providers.gemini_web import auth as wauth
 
-    for acct in [account] if account else Settings.load().accounts:
+    names = [account] if account else Settings.load().accounts
+    if not names:
+        click.echo("계정이 없습니다. `gemflow auth import --account NAME`")
+    for acct in names:
         click.echo(json.dumps(wauth.status(acct), ensure_ascii=False))
 
 
@@ -326,6 +386,8 @@ def doctor(live):
 
     line(bool(_sh.which(s.gflow_bin)), f"gflow 실행 파일: {_sh.which(s.gflow_bin)}")
     line(bool(_sh.which("google-chrome") or _sh.which("google-chrome-stable")), "시스템 Chrome")
+    if not s.accounts:
+        line(False, "등록된 계정 없음 — gemflow auth import --account NAME (또는 auth login / accounts add)")
     for acct in s.accounts:
         line((profile_dir(acct) / "Default").exists(), f"Gemini 웹 프로필 {acct}: {profile_dir(acct)}")
     click.echo(("OK   " if load_api_key() else "INFO ") + "GEMINI_API_KEY " + ("있음" if load_api_key() else

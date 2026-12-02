@@ -51,24 +51,24 @@ def test_consume_expired_approval_false(tmp_path):
 def test_quota_until(tmp_path):
     c = Clock()
     s = mk(tmp_path, c)
-    assert s.quota_blocked_until("gemini_web:main") is None
-    s.set_quota_exhausted("gemini_web:main", c.t + timedelta(hours=5))
-    assert s.quota_blocked_until("gemini_web:main") == c.t + timedelta(hours=5)
+    assert s.quota_blocked_until("gemini_web:alice") is None
+    s.set_quota_exhausted("gemini_web:alice", c.t + timedelta(hours=5))
+    assert s.quota_blocked_until("gemini_web:alice") == c.t + timedelta(hours=5)
     c.t += timedelta(hours=6)
-    assert s.quota_blocked_until("gemini_web:main") is None
+    assert s.quota_blocked_until("gemini_web:alice") is None
 
 
 def test_block_account_roundtrip(tmp_path):
     s = mk(tmp_path)
-    s.block_account("main", "waf")
-    assert s.account_blocked("main") == "waf"
-    s.unblock_account("main")
-    assert s.account_blocked("main") is None
-    s.block_account("flow:main", "waf")
-    s.block_account("gemini_web:main", "x")
-    s.block_account("flow:backup", "y")
-    s.unblock_account("main")  # clears every provider-scoped block of that account
-    assert [b["account"] for b in s.block_rows()] == ["flow:backup"]
+    s.block_account("alice", "waf")
+    assert s.account_blocked("alice") == "waf"
+    s.unblock_account("alice")
+    assert s.account_blocked("alice") is None
+    s.block_account("flow:alice", "waf")
+    s.block_account("gemini_web:alice", "x")
+    s.block_account("flow:bob", "y")
+    s.unblock_account("alice")  # clears every provider-scoped block of that account
+    assert [b["account"] for b in s.block_rows()] == ["flow:bob"]
 
 
 def test_spend_month_and_meta(tmp_path):

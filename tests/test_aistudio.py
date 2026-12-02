@@ -1,6 +1,7 @@
 import base64
 from types import SimpleNamespace
 
+from tests.support import S
 from gemflow.config import Settings
 from gemflow.domain import ContentRefused, GenRequest, QuotaExhausted, Success, Transient, Unsupported
 from gemflow.providers.aistudio import AiStudioProvider
@@ -24,7 +25,7 @@ def blob(data: bytes, mime="audio/mpeg"):
 
 
 def prov(client, key="k"):
-    return AiStudioProvider(Settings(), api_key_loader=lambda: key, client_factory=lambda k: client)
+    return AiStudioProvider(S(), api_key_loader=lambda: key, client_factory=lambda k: client)
 
 
 def test_music_writes_mp3_and_lyrics(tmp_path):

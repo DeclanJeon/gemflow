@@ -1,4 +1,4 @@
-# Gemini 웹 정찰 기록 (2026-12-02, ko-KR UI, main = Ultra)
+# Gemini 웹 정찰 기록 (2026-12-02, ko-KR UI, 유료 플랜 계정)
 
 - 로그인: gflow `profile_main`을 복사하면 그대로 로그인 유지 (`--password-store=basic`이라 쿠키 이식 가능).
 - 입력창: `div.ql-editor[contenteditable=true]` (aria "Gemini 프롬프트 입력"). Enter로 제출.

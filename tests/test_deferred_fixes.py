@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support import S
 from gemflow import paths, pricing
 from gemflow.config import Settings
 from gemflow.domain import (Blocked, Estimate, GenRequest, QuotaExhausted, Success, Transient, UiDrift)
@@ -24,7 +25,7 @@ from tests.test_service import make
 @pytest.fixture
 def env(tmp_path):
     clock = Clock()
-    s = Settings(output_dir=tmp_path / "out")
+    s = S(output_dir=tmp_path / "out")
     store = Store(tmp_path / "db", clock=clock)
     provs = {"gemini_web": FakeProvider("gemini_web"), "flow": FakeProvider("flow"),
              "aistudio": FakeProvider("aistudio", billing="metered")}
@@ -34,18 +35,18 @@ def env(tmp_path):
 # M1 ---------------------------------------------------------------------------
 def test_m1_flow_video_quota_does_not_block_flow_images(env):
     r, store, provs, _ = env
-    provs["flow"].outcomes = {"main": [QuotaExhausted("credits")]}
+    provs["flow"].outcomes = {"alice": [QuotaExhausted("credits")]}
     r.run(job(store, kind="video"))
-    assert store.quota_blocked_until("flow:main:video")
+    assert store.quota_blocked_until("flow:alice:video")
     provs["flow"].calls.clear()
     res = r.run(job(store, kind="image", prompt="img"))
-    assert res.route == "flow:main" and provs["flow"].calls == [("main", "img")]
+    assert res.route == "flow:alice" and provs["flow"].calls == [("alice", "img")]
 
 
 # M2 ---------------------------------------------------------------------------
 def test_m2_non_retryable_transient_runs_once(env):
     r, store, provs, _ = env
-    provs["gemini_web"].outcomes = {"main": [Transient("timeout", retryable=False), "ok"]}
+    provs["gemini_web"].outcomes = {"alice": [Transient("timeout", retryable=False), "ok"]}
     res = r.run(job(store))
     assert res.exit_code == 40 and len(provs["gemini_web"].calls) == 1
 
@@ -125,8 +126,8 @@ def test_m5_nano_banana_default_price_is_2_1_not_3_1():
 # M6 ---------------------------------------------------------------------------
 def test_m6_all_accounts_blocked_exit10_no_api(env):
     r, store, provs, _ = env
-    store.block_account("gemini_web:main", "waf")
-    store.block_account("gemini_web:backup", "waf")
+    store.block_account("gemini_web:alice", "waf")
+    store.block_account("gemini_web:bob", "waf")
     res = r.run(job(store))
     assert res.exit_code == 10 and res.status == "failed" and provs["aistudio"].calls == []
     assert store.get_job(res.job_id)["status"] == "failed"
@@ -134,8 +135,8 @@ def test_m6_all_accounts_blocked_exit10_no_api(env):
 
 def test_m6_blocked_plus_quota_still_offers_api(env):
     r, store, provs, _ = env
-    store.block_account("gemini_web:main", "waf")
-    provs["gemini_web"].outcomes = {"backup": [QuotaExhausted()]}
+    store.block_account("gemini_web:alice", "waf")
+    provs["gemini_web"].outcomes = {"bob": [QuotaExhausted()]}
     assert r.run(job(store)).status == "needs_approval"
 
 
@@ -164,11 +165,11 @@ def test_m8_pacing_spans_processes(tmp_path):
     slept = []
     now = [1000.0]
     f = tmp_path / "last"
-    browser.pace("main", 5, 15, state=f, now=lambda: now[0], sleep=slept.append, rand=lambda a, b: 10.0)
+    browser.pace("alice", 5, 15, state=f, now=lambda: now[0], sleep=slept.append, rand=lambda a, b: 10.0)
     assert slept == []
-    browser.mark_submit("main", state=f, now=lambda: now[0])
+    browser.mark_submit("alice", state=f, now=lambda: now[0])
     now[0] += 3  # a *new process* 3s later reads the shared file
-    browser.pace("main", 5, 15, state=f, now=lambda: now[0], sleep=slept.append, rand=lambda a, b: 10.0)
+    browser.pace("alice", 5, 15, state=f, now=lambda: now[0], sleep=slept.append, rand=lambda a, b: 10.0)
     assert slept == [pytest.approx(7.0)]
 
 
@@ -185,7 +186,7 @@ def test_m9_flow_success_meta_records_charged(tmp_path):
     data = {"status": "ok", "command": "video t2v", "local_path": str(tmp_path / "v.mp4"),
             "quoted_credits": 10, "charged": "yes", "request": {"model": "m"}}
     run = lambda argv, env, t: (0, json.dumps(data), "")  # noqa: E731
-    out = FlowProvider(Settings(), runner=run).generate(GenRequest(kind="video", prompt="x"), "main", tmp_path)
+    out = FlowProvider(S(), runner=run).generate(GenRequest(kind="video", prompt="x"), "alice", tmp_path)
     assert out.meta["charged"] == "yes" and out.meta["quoted_credits"] == 10
 
 

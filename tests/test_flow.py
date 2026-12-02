@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import S
 from gemflow.config import Settings
 from gemflow.domain import (AuthRequired, Blocked, GenRequest, QuotaExhausted, Success, Transient,
                             UiDrift, Unsupported)
@@ -51,13 +52,13 @@ def test_charged_maybe_never_transient():
 def test_ok_image_success(tmp_path):
     (tmp_path / "m1.png").write_bytes(b"png")
     r = Runner(0, fx("ok_image.json", tmp_path))
-    p = FlowProvider(Settings(), runner=r)
-    out = p.generate(GenRequest(kind="image", prompt="cat", aspect="1:1"), "main", tmp_path)
+    p = FlowProvider(S(), runner=r)
+    out = p.generate(GenRequest(kind="image", prompt="cat", aspect="1:1"), "alice", tmp_path)
     assert isinstance(out, Success) and out.files == [tmp_path / "m1.png"]
     assert out.meta["warnings"] == [{"type": "aspect_mismatch"}]
     argv, env = r.calls[0]
     assert argv[1:4] == ["image", "t2i", "cat"]
-    assert argv[argv.index("--profile") + 1] == "main"
+    assert argv[argv.index("--profile") + 1] == "alice"
     assert "--json" in argv and argv[argv.index("--aspect") + 1] == "1:1"
     assert env["GFLOW_CLI_EXIT_CODES"] == "2" and env["GFLOW_CLI_UPDATE_CHECK"] == "0"
 
@@ -65,8 +66,8 @@ def test_ok_image_success(tmp_path):
 def test_i2i_and_pro(tmp_path):
     (tmp_path / "m1.png").write_bytes(b"png")
     r = Runner(0, fx("ok_image.json", tmp_path))
-    FlowProvider(Settings(), runner=r).generate(
-        GenRequest(kind="image", prompt="cat", refs=("a.png", "b.png"), pro=True), "backup", tmp_path)
+    FlowProvider(S(), runner=r).generate(
+        GenRequest(kind="image", prompt="cat", refs=("a.png", "b.png"), pro=True), "bob", tmp_path)
     argv = r.calls[0][0]
     assert argv[1:4] == ["image", "i2i", "cat"]
     assert argv.count("--ref") == 2 and argv[argv.index("--model") + 1] == "nano-pro"
@@ -75,25 +76,25 @@ def test_i2i_and_pro(tmp_path):
 def test_video_t2v_and_i2v(tmp_path):
     (tmp_path / "v1.mp4").write_bytes(b"mp4")
     r = Runner(0, fx("ok_video.json", tmp_path))
-    p = FlowProvider(Settings(flow_max_credits=50), runner=r)
-    out = p.generate(GenRequest(kind="video", prompt="sea", duration=8, aspect="16:9"), "main", tmp_path)
+    p = FlowProvider(S(flow_max_credits=50), runner=r)
+    out = p.generate(GenRequest(kind="video", prompt="sea", duration=8, aspect="16:9"), "alice", tmp_path)
     assert isinstance(out, Success) and out.files == [tmp_path / "v1.mp4"]
     argv = r.calls[0][0]
     assert argv[1:4] == ["video", "t2v", "sea"]
     assert argv[argv.index("--max-credits") + 1] == "50" and argv[argv.index("--duration") + 1] == "8"
-    p.generate(GenRequest(kind="video", prompt="sea", refs=("f.png",)), "main", tmp_path)
+    p.generate(GenRequest(kind="video", prompt="sea", refs=("f.png",)), "alice", tmp_path)
     argv = r.calls[1][0]
     assert argv[1:3] == ["video", "i2v"] and argv[argv.index("--initial-frame") + 1] == "f.png"
 
 
 def test_failed_video_charged_maybe_is_drift(tmp_path):
-    out = FlowProvider(Settings(), runner=Runner(1, fx("fail_video.json"))).generate(
-        GenRequest(kind="video", prompt="x"), "main", tmp_path)
+    out = FlowProvider(S(), runner=Runner(1, fx("fail_video.json"))).generate(
+        GenRequest(kind="video", prompt="x"), "alice", tmp_path)
     assert isinstance(out, UiDrift)
 
 
 def test_unsupported_shapes():
-    p = FlowProvider(Settings(), runner=Runner(0, "{}"))
+    p = FlowProvider(S(), runner=Runner(0, "{}"))
     assert p.unsupported_reason(GenRequest(kind="music", prompt="x"))
     assert p.unsupported_reason(GenRequest(kind="video", prompt="x", refs=("a", "b")))
     assert p.unsupported_reason(GenRequest(kind="video", prompt="x", aspect="1:1"))
@@ -102,8 +103,8 @@ def test_unsupported_shapes():
 
 
 def test_ok_but_missing_file_is_drift(tmp_path):
-    out = FlowProvider(Settings(), runner=Runner(0, fx("ok_image.json", tmp_path / "nope"))).generate(
-        GenRequest(kind="image", prompt="x"), "main", tmp_path)
+    out = FlowProvider(S(), runner=Runner(0, fx("ok_image.json", tmp_path / "nope"))).generate(
+        GenRequest(kind="image", prompt="x"), "alice", tmp_path)
     assert isinstance(out, UiDrift)
 
 
@@ -115,21 +116,21 @@ def test_real_gflow_success_documents_parse(tmp_path):
     """Fixtures were produced by gflow 0.111.0's own json_output builders (no generation, no spend)."""
     (tmp_path / "m1.png").write_bytes(b"png")
     (tmp_path / "v1.mp4").write_bytes(b"mp4")
-    img = FlowProvider(Settings(), runner=Runner(0, fx("real_image_ok.json", tmp_path))).generate(
-        GenRequest(kind="image", prompt="x"), "main", tmp_path)
+    img = FlowProvider(S(), runner=Runner(0, fx("real_image_ok.json", tmp_path))).generate(
+        GenRequest(kind="image", prompt="x"), "alice", tmp_path)
     assert isinstance(img, Success) and img.files == [tmp_path / "m1.png"] and img.meta["gflow_route"] == "ui" and img.meta["project_id"] == "proj"
-    vid = FlowProvider(Settings(), runner=Runner(0, fx("real_video_ok.json", tmp_path))).generate(
-        GenRequest(kind="video", prompt="x"), "main", tmp_path)
+    vid = FlowProvider(S(), runner=Runner(0, fx("real_video_ok.json", tmp_path))).generate(
+        GenRequest(kind="video", prompt="x"), "alice", tmp_path)
     assert isinstance(vid, Success) and vid.files == [tmp_path / "v1.mp4"] and vid.meta["quoted_credits"] == 10
 
 
 def test_video_model_is_pinned_not_the_accounts_ui_selection():
-    p = FlowProvider(Settings(), runner=Runner(0, "{}"))
+    p = FlowProvider(S(), runner=Runner(0, "{}"))
     for req in (GenRequest(kind="video", prompt="x"), GenRequest(kind="video", prompt="x", refs=("f.png",))):
-        argv = p.argv(req, "main", Path("/o"))
+        argv = p.argv(req, "alice", Path("/o"))
         assert argv[argv.index("--model") + 1] == "omni-1.2-flash"
-    custom = FlowProvider(Settings(flow_video_model="veo-lite"), runner=Runner(0, "{}"))
-    argv = custom.argv(GenRequest(kind="video", prompt="x"), "main", Path("/o"))
+    custom = FlowProvider(S(flow_video_model="veo-lite"), runner=Runner(0, "{}"))
+    argv = custom.argv(GenRequest(kind="video", prompt="x"), "alice", Path("/o"))
     assert argv[argv.index("--model") + 1] == "veo-lite"
 
 

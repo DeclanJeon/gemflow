@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from tests.support import S
 from gemflow.config import Settings
 from gemflow.domain import (AuthRequired, Blocked, GenRequest, QuotaExhausted, Route, Transient,
                             UiDrift)
@@ -21,7 +22,7 @@ class Clock:
 @pytest.fixture
 def env(tmp_path):
     clock = Clock()
-    s = Settings(output_dir=tmp_path / "out")
+    s = S(output_dir=tmp_path / "out")
     store = Store(tmp_path / "db", clock=clock)
     provs = {"gemini_web": FakeProvider("gemini_web"), "flow": FakeProvider("flow"),
              "aistudio": FakeProvider("aistudio", billing="metered")}
@@ -35,69 +36,69 @@ def job(store, kind="music", prompt="p", via=None, account=None):
 def test_plan_account_major_order(env):
     r, *_ = env
     music = [x.key for x in r.plan(GenRequest(kind="music", prompt="p"), None, None)]
-    assert music == ["gemini_web:main", "gemini_web:backup", "aistudio"]
+    assert music == ["gemini_web:alice", "gemini_web:bob", "aistudio"]
     image = [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), None, None)]
-    assert image == ["flow:main", "gemini_web:main", "flow:backup", "gemini_web:backup", "aistudio"]
-    assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "gemini_web", "backup")] == [
-        "gemini_web:backup"]
+    assert image == ["flow:alice", "gemini_web:alice", "flow:bob", "gemini_web:bob", "aistudio"]
+    assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "gemini_web", "bob")] == [
+        "gemini_web:bob"]
     assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "api", None)] == ["aistudio"]
 
 
 def test_success_saves_artifacts(env):
     r, store, provs, _ = env
     res = r.run(job(store))
-    assert res.status == "succeeded" and res.exit_code == 0 and res.route == "gemini_web:main"
+    assert res.status == "succeeded" and res.exit_code == 0 and res.route == "gemini_web:alice"
     assert res.files and res.files[0].endswith(".bin")
     assert store.get_job(res.job_id)["status"] == "succeeded"
 
 
 def test_quota_falls_through_and_is_remembered(env):
     r, store, provs, clock = env
-    provs["gemini_web"].outcomes = {"main": [QuotaExhausted("limit")]}
+    provs["gemini_web"].outcomes = {"alice": [QuotaExhausted("limit")]}
     res = r.run(job(store))
-    assert res.route == "gemini_web:backup"
-    assert store.quota_blocked_until("gemini_web:main:music") == clock.t + timedelta(hours=5)
+    assert res.route == "gemini_web:bob"
+    assert store.quota_blocked_until("gemini_web:alice:music") == clock.t + timedelta(hours=5)
     provs["gemini_web"].calls.clear()
     r.run(job(store, prompt="second"))
-    assert provs["gemini_web"].calls == [("backup", "second")]
+    assert provs["gemini_web"].calls == [("bob", "second")]
 
 
 def test_drift_stops_no_fallthrough(env):
     r, store, provs, _ = env
-    provs["gemini_web"].outcomes = {"main": [UiDrift("selector")]}
+    provs["gemini_web"].outcomes = {"alice": [UiDrift("selector")]}
     res = r.run(job(store))
     assert res.status == "failed" and res.exit_code == 23
-    assert provs["gemini_web"].calls == [("main", "p")] and provs["aistudio"].calls == []
+    assert provs["gemini_web"].calls == [("alice", "p")] and provs["aistudio"].calls == []
 
 
 def test_auth_required_exit3(env):
     r, store, provs, _ = env
-    provs["gemini_web"].outcomes = {"main": [AuthRequired("login")]}
+    provs["gemini_web"].outcomes = {"alice": [AuthRequired("login")]}
     assert r.run(job(store)).exit_code == 3
 
 
 def test_blocked_skips_account_and_persists(env):
     r, store, provs, _ = env
-    provs["flow"].outcomes = {"main": [Blocked("waf")]}
+    provs["flow"].outcomes = {"alice": [Blocked("waf")]}
     res = r.run(job(store, kind="image"))
-    # a Flow WAF block is scoped to that profile (flow:main); Gemini web for the same account still works
-    assert res.route == "gemini_web:main"
-    assert store.account_blocked("flow:main") == "waf" and store.account_blocked("gemini_web:main") is None
+    # a Flow WAF block is scoped to that profile (flow:alice); Gemini web for the same account still works
+    assert res.route == "gemini_web:alice"
+    assert store.account_blocked("flow:alice") == "waf" and store.account_blocked("gemini_web:alice") is None
     provs["flow"].calls.clear()
     r.run(job(store, kind="image", prompt="again"))
-    assert provs["flow"].calls == []  # flow:main stays skipped; next time Flow backup is not even needed
-    assert store.get_job(store.list_jobs(1)[0]["id"])["route"] == "gemini_web:main"
+    assert provs["flow"].calls == []  # flow:alice stays skipped; next time Flow bob is not even needed
+    assert store.get_job(store.list_jobs(1)[0]["id"])["route"] == "gemini_web:alice"
 
 
 def test_subscription_transient_retried_once(env):
     r, store, provs, _ = env
-    provs["gemini_web"].outcomes = {"main": [Transient("net"), "ok"]}
+    provs["gemini_web"].outcomes = {"alice": [Transient("net"), "ok"]}
     assert r.run(job(store)).status == "succeeded"
     assert len(provs["gemini_web"].calls) == 2
 
 
 def _exhaust(provs):
-    provs["gemini_web"].outcomes = {"main": [QuotaExhausted()], "backup": [QuotaExhausted()]}
+    provs["gemini_web"].outcomes = {"alice": [QuotaExhausted()], "bob": [QuotaExhausted()]}
 
 
 def test_noninteractive_never_calls_metered(env):
@@ -189,6 +190,6 @@ def test_flow_drift_mentions_recent_gflow_update(env):
     r, store, provs, clock = env
     store.meta_set("gflow_updated_at", (clock.t - timedelta(hours=3)).isoformat())
     store.meta_set("gflow_current", "0.112.0")
-    provs["flow"].outcomes = {"main": [UiDrift("gflow 결과 해석 불가")]}
+    provs["flow"].outcomes = {"alice": [UiDrift("gflow 결과 해석 불가")]}
     res = r.run(job(store, kind="image"))
     assert res.exit_code == 23 and "gemflow updater rollback" in res.detail and "0.112.0" in res.detail

@@ -11,6 +11,14 @@ from gemflow.domain import GenRequest
 from gemflow.router import EXIT, Approver, JobResult, Router, _approval_info
 from gemflow.store import Store
 
+class NoAccountsError(ValueError):
+    pass
+
+
+NO_ACCOUNTS_HINT = ("계정이 설정되지 않았습니다. `gemflow auth import --account NAME`(로그인된 gflow 프로필 복사) 또는 "
+                    "`gemflow auth login --account NAME`으로 추가하세요. 유료 API만 쓰려면 --via api, 계정을 지정하려면 --account.")
+
+
 class Service:
     def __init__(self, settings: Settings, store: Store, router: Router) -> None:
         self.settings = settings
@@ -52,8 +60,13 @@ class Service:
                 return jid, False
             return self.store.create_job_unless_active(req, via, account)
 
+    def _require_accounts(self, via: str | None, account: str | None) -> None:
+        if via != "api" and not account and not self.settings.accounts:
+            raise NoAccountsError(NO_ACCOUNTS_HINT)
+
     def submit(self, req: GenRequest, via: str | None = None, account: str | None = None,
                approver: Approver | None = None) -> JobResult:
+        self._require_accounts(via, account)
         jid, created = self._create(req, via, account)
         if not created:
             return self.job(jid, note="같은 요청이 이미 진행 중")
@@ -61,6 +74,7 @@ class Service:
 
     def submit_background(self, req: GenRequest, via: str | None, account: str | None,
                           wait_s: float | None = None) -> JobResult:
+        self._require_accounts(via, account)
         with self._submit_lock:
             jid, created = self._create(req, via, account)
             if created:

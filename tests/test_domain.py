@@ -32,7 +32,7 @@ def test_settings_defaults():
     s = Settings.load()
     assert s.order["music"] == ["gemini_web"]
     assert s.order["image"] == ["flow", "gemini_web"]
-    assert s.accounts == ["main", "backup"]
+    assert s.accounts == []  # no accounts are baked in: users register their own
     assert s.approval_ttl_s == 900
     assert s.mcp_wait_s == 150
 
@@ -40,14 +40,14 @@ def test_settings_defaults():
 def test_settings_override(gemflow_home):
     (gemflow_home / "config").mkdir(parents=True)
     (gemflow_home / "config" / "config.toml").write_text(
-        'accounts = ["backup"]\n[order]\nimage = ["gemini_web"]\n'
+        'accounts = ["bob"]\n[order]\nimage = ["gemini_web"]\n'
     )
     s = Settings.load()
-    assert s.accounts == ["backup"]
+    assert s.accounts == ["bob"]
     assert s.order["image"] == ["gemini_web"]
     assert s.order["music"] == ["gemini_web"]
 
 
 def test_route_key():
-    assert Route("flow", "main").key == "flow:main"
+    assert Route("flow", "alice").key == "flow:alice"
     assert Route("aistudio", None).key == "aistudio"

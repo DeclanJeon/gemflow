@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from tests.support import S
 from gemflow import pricing
 from gemflow.config import Settings
 from gemflow.domain import Estimate, GenRequest, QuotaExhausted, Success
@@ -24,7 +25,7 @@ from tests.test_service import make
 @pytest.fixture
 def env(tmp_path):
     clock = Clock()
-    s = Settings(output_dir=tmp_path / "out")
+    s = S(output_dir=tmp_path / "out")
     store = Store(tmp_path / "db", clock=clock)
     provs = {"gemini_web": FakeProvider("gemini_web"), "flow": FakeProvider("flow"),
              "aistudio": FakeProvider("aistudio", billing="metered")}
@@ -55,7 +56,7 @@ def _usage(tokens):
 
 def test_i1_multi_image_usage_is_summed(tmp_path):
     c = _img_client([_usage(1000), _usage(1000), _usage(1000)])
-    out = AiStudioProvider(Settings(), lambda: "k", lambda k: c).generate(
+    out = AiStudioProvider(S(), lambda: "k", lambda k: c).generate(
         GenRequest(kind="image", prompt="x", count=3), None, tmp_path)
     assert isinstance(out, Success) and c.n == 3
     one = pricing.actual_cost("gemini-nano-banana-2.1", _usage(1000))
@@ -69,7 +70,7 @@ def test_i1_no_modality_breakdown_is_not_claimed_actual():
 
 def test_i1_partial_images_do_not_claim_actual(tmp_path):
     c = _img_client([_usage(1000), _usage(1000)], fail_at=2)
-    out = AiStudioProvider(Settings(), lambda: "k", lambda k: c).generate(
+    out = AiStudioProvider(S(), lambda: "k", lambda k: c).generate(
         GenRequest(kind="image", prompt="x", count=3), None, tmp_path)
     assert isinstance(out, Success) and out.meta["partial"] == "1/3" and out.meta.get("usage") is None
 
@@ -111,12 +112,12 @@ def test_i3_updater_verifies_pinned_video_model(tmp_path):
 # I4 ---------------------------------------------------------------------------
 def test_i4_gemini_web_quota_is_per_kind(env):
     r, store, provs, _ = env
-    provs["gemini_web"].outcomes = {"main": [QuotaExhausted()]}
+    provs["gemini_web"].outcomes = {"alice": [QuotaExhausted()]}
     r.run(job(store, kind="video", via="gemini_web"))
-    assert store.quota_blocked_until("gemini_web:main:video")
+    assert store.quota_blocked_until("gemini_web:alice:video")
     provs["gemini_web"].calls.clear()
     r.run(job(store, kind="music", prompt="m"))
-    assert provs["gemini_web"].calls == [("main", "m")]
+    assert provs["gemini_web"].calls == [("alice", "m")]
 
 
 # M1 ---------------------------------------------------------------------------
@@ -224,7 +225,7 @@ def test_m6_usage_backfill_is_not_duplicated_by_concurrent_opens(tmp_path):
     s = Store(db)
     for i in range(3):
         jid = s.create_job(GenRequest(kind="music", prompt=f"p{i}"), None, None)
-        s.set_job(jid, status="succeeded", route="gemini_web:main")
+        s.set_job(jid, status="succeeded", route="gemini_web:alice")
     s._x("DELETE FROM usage")
     start = threading.Barrier(6)
 
@@ -239,14 +240,14 @@ def test_m6_usage_backfill_is_not_duplicated_by_concurrent_opens(tmp_path):
 
 
 # M7 ---------------------------------------------------------------------------
-@pytest.mark.parametrize("arg", ["dec_an", "DECLAN", "%", "eclan"])
+@pytest.mark.parametrize("arg", ["al_ce", "ALICE", "%", "lice"])
 def test_m7_unblock_does_not_use_wildcards_or_ignore_case(tmp_path, arg):
     s = Store(tmp_path / "db")
-    s.block_account("flow:main", "waf")
+    s.block_account("flow:alice", "waf")
     s.unblock_account(arg)
-    assert s.account_blocked("flow:main") == "waf"
-    s.unblock_account("main")
-    assert s.account_blocked("flow:main") is None
+    assert s.account_blocked("flow:alice") == "waf"
+    s.unblock_account("alice")
+    assert s.account_blocked("flow:alice") is None
 
 
 # M8 ---------------------------------------------------------------------------
@@ -254,7 +255,7 @@ def test_m8_playwright_downloads_go_to_home_not_tmp(gemflow_home):
     from gemflow.providers.gemini_web import browser
 
     pw = MagicMock()
-    browser.launch(pw, "main")
+    browser.launch(pw, "alice")
     kw = pw.chromium.launch_persistent_context.call_args.kwargs
     assert Path(kw["downloads_path"]) == gemflow_home / "data" / "tmp" / "downloads"  # under GEMFLOW_HOME, not /tmp
     assert kw["env"]["TMPDIR"] == str(gemflow_home / "data" / "tmp")
@@ -264,7 +265,7 @@ def test_m8_playwright_downloads_go_to_home_not_tmp(gemflow_home):
 def test_m9_onboarding_only_for_video_and_scoped_to_dialog():
     from gemflow.providers.gemini_web.driver import GeminiWebProvider
 
-    p = GeminiWebProvider(Settings())
+    p = GeminiWebProvider(S())
     page = MagicMock()
     p._dismiss_onboarding(page, "music")
     p._dismiss_onboarding(page, "image")

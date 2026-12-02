@@ -2,7 +2,6 @@
 
 - 작성일: 2026-12-02
 - 상태: 초안 (사용자 승인 전)
-- 위치: `~/Documents/Projects/Products/01_Persnal_Work/gemflow/`
 - 이름 `gemflow`는 가칭이다.
 
 ## 1. 의도 — 왜 만드는가
@@ -53,7 +52,6 @@
 | Lyria API 형태 | `client.interactions.create(model=..., input=...)`를 쓴다. MP3(3.5는 WAV도 가능)와 가사·곡 구조 텍스트를 돌려준다. | ai.google.dev/gemini-api/docs/music-generation |
 | gflow | 외부 오픈소스다(ffroliva/gflow-cli, MIT). 설치본은 0.107이고 최신은 0.111이다. 최근 일주일에 4번 릴리스했다. GitHub 릴리스와 PyPI 배포는 거의 동시에 나온다. | GitHub API, PyPI |
 | gflow 출력 계약 | `--json`으로 실패 정보(`type`, `exit_code`, `exit_code_legacy`)를 돌려준다. 종료 코드는 레거시에서 신규 체계로 전환 중이다(`GFLOW_CLI_EXIT_CODES`). | gflow `_docs/ERRORS.md` |
-| 현재 환경 | gflow 프로필 `backup`이 있다. Gemini API 키는 없다. Suno MCP가 연결되어 있다. systemd 사용자 타이머를 이미 쓰고 있다. | 로컬 확인 |
 
 추가 제약:
 - 가격과 모델 ID는 자주 바뀐다. **코드에 고정하지 않고 설정 파일로 뺀다.**
@@ -89,7 +87,7 @@
 4. gflow는 **GitHub에 새 릴리스가 올라올 때마다** 자동으로 업데이트한다.
 5. 첫 버전 범위는 음악·이미지·영상이다.
 6. MCP에서 에이전트의 승인 호출을 사용자 승인으로 믿는다(별도 확인 코드 없음).
-7. 계정은 `main`이 기본이고 `backup`가 대체다. 둘 다 유료 플랜이다.
+7. 계정은 사용자가 등록한 순서가 우선순위다(코드에는 계정 이름이 없다). 모두 Gemini 유료 플랜이면 구독 한도를 차례로 쓴다.
 8. gflow 업데이트 후 실제 작업이 실패해도 자동으로 되돌리지 않는다. 원인을 표시하고 수동 되돌리기를 제공한다. *(내 제안, 사용자 확인 대기)*
 
 ## 6. 설계
@@ -138,7 +136,7 @@ gemflow
 
 ### 6.3 경로 순서 (기본값, 설정으로 변경 가능)
 
-**계정** (사용자 결정): 둘 다 Gemini 유료 플랜이다. 기본 계정은 `main`(<account-id>), 대체 계정은 `backup`다. 한 계정의 구독 경로를 모두 쓴 뒤에 다음 계정으로 넘어간다. 두 계정 모두 소진되면 API로 넘어간다.
+**계정**: 여러 개의 Google 계정을 우선순위 순서로 등록한다(`gemflow accounts`, 등록 순서가 우선순위). 한 계정의 구독 경로를 모두 쓴 뒤에 다음 계정으로 넘어가고, 모든 계정이 소진되면 API로 넘어간다. 계정 이름은 코드에 박혀 있지 않고 `accounts.toml`에 저장된다.
 
 | 종류 | 구독 경로 순서 | 대체 (metered, 승인 필요) |
 |---|---|---|
@@ -147,7 +145,7 @@ gemflow
 | video | Flow(main) → Gemini 웹(main) → Flow(backup) → Gemini 웹(backup) | AI Studio `gemini-omni-1.2-flash` |
 
 - gflow 기본 프로필은 현재 `backup`다. 그래서 Flow 어댑터는 항상 `--profile`을 명시해 호출한다. gflow 기본값에 기대지 않는다.
-- `--account main|backup`로 계정을 고정할 수 있다.
+- `--account NAME`로 계정을 고정할 수 있다.
 - 이미지·영상은 Flow를 먼저 쓴다. Gemini 웹 한도는 채팅과 공유되고, 영상이 그 한도를 가장 많이 먹기 때문이다. Flow는 별도 크레딧을 쓴다. 이 순서는 내가 정한 것이며 설정으로 바꿀 수 있다.
 - `--via gemini|flow|api`로 경로를 강제할 수 있다. `--via api`여도 승인은 받는다.
 - `quota` 모듈이 "소진" 상태로 기록한 경로는 회복 예상 시각 전까지 시도하지 않고 건너뛴다. 회복 시각은 화면에 표시되면 그 값을 쓰고, 없으면 5시간 뒤 다시 시도한다.
@@ -261,7 +259,7 @@ metered 공급자를 호출하기 직전에만 동작한다.
 ### 6.10 CLI 표면 (첫 버전)
 
 ```
-gemflow auth login|status|list [--account main|backup]
+gemflow auth login|status|list [--account NAME]
 # 생성 명령은 모두 --account 로 계정 고정 가능
 gemflow music  PROMPT [--clip] [--image REF] [--via gemini|api] [--out] [--json]
 gemflow image  PROMPT [--ref FILE...] [--aspect] [-n] [--pro] [--via flow|gemini|api] [--out] [--json]
@@ -282,7 +280,7 @@ gemflow mcp            # stdio MCP 서버
 - 승인·작업: `gemflow_approve`, `gemflow_job`, `gemflow_retry`
 - 조회: `gemflow_quota`, `gemflow_spend`
 - 생성 도구는 끝날 때까지 기다린 뒤 결과를 돌려준다. 결과는 파일 경로와 사이드카 내용이다.
-- **긴 작업 처리** *(내 결정, 빌더 점검 반영)*. pi의 MCP 도구 호출 시간 제한은 서버별 `timeout` 설정이다(typecast 190초, suno 300초 사례). 영상은 이보다 오래 걸릴 수 있다. 그래서 작업은 MCP 서버 프로세스 안에서 백그라운드로 돌린다. 생성 도구는 최대 150초(설정 가능)까지 기다린다. 그 안에 끝나지 않으면 `{"status": "running", "job_id"}`를 돌려준다. 에이전트는 `gemflow_job(job_id)`로 이어서 확인한다. 클라이언트 연결이 끊겨도 작업은 계속되고 결과는 DB와 파일로 남는다.
+- **긴 작업 처리** *(내 결정, 빌더 점검 반영)*. MCP 클라이언트의 도구 호출 시간 제한은 보통 서버별 `timeout` 설정이다. 영상은 이보다 오래 걸릴 수 있다. 그래서 작업은 MCP 서버 프로세스 안에서 백그라운드로 돌린다. 생성 도구는 최대 150초(설정 가능)까지 기다린다. 그 안에 끝나지 않으면 `{"status": "running", "job_id"}`를 돌려준다. 에이전트는 `gemflow_job(job_id)`로 이어서 확인한다. 클라이언트 연결이 끊겨도 작업은 계속되고 결과는 DB와 파일로 남는다.
 - **중복 방지**: 같은 요청 해시를 가진 작업이 `running`이면 새로 만들지 않고 그 `job_id`를 돌려준다. 한도를 중복으로 쓰지 않기 위해서다.
 
 ### 6.12 종료 코드 (CLI)
@@ -321,7 +319,7 @@ gemflow mcp            # stdio MCP 서버
 3. Flow 어댑터와 이미지·영상 경로.
 4. Gemini 웹 이미지·영상.
 5. gflow 자동 업데이터와 systemd 타이머.
-6. MCP 서버. pi 설정 등록은 사용자 승인 후에 한다.
+6. MCP 서버. MCP 클라이언트 설정 등록은 사용자 승인 후에 한다.
 
 ## 9. 빌더에게 맡기는 것
 
@@ -332,7 +330,7 @@ gemflow mcp            # stdio MCP 서버
 
 ## 10. 미확정 / 확인 필요
 
-- 사용자의 플랜이 Pro인지 Ultra인지. 첫 로그인 때 자동으로 기록한다. 설계에는 영향이 없다.
+- 사용자의 플랜 등급(Plus/Pro/Ultra)은 첫 로그인 때 자동으로 기록한다. 설계에는 영향이 없다.
 - Gemini 웹 음악의 결과 길이, 다운로드 형식, 가사 제공 여부. 2단계 정찰 때 확인한다.
 - Gemini 웹 영상 결과의 워터마크 여부와 다운로드 형식.
 - AI Studio API 키 발급과 결제 계정 연결은 사용자가 직접 한다.

@@ -3,6 +3,9 @@ name = "gemflow"
 version = "0.1.0"
 description = "Use Gemini subscription quota (Gemini web + Google Flow via gflow) for music/image/video, falling back to AI Studio API with per-request approval."
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+readme = "README.md"
 dependencies = [
   "click>=8.1",
   "httpx>=0.27",

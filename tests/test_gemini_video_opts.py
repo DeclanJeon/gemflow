@@ -1,10 +1,11 @@
+from tests.support import S
 from gemflow.config import Settings
 from gemflow.domain import GenRequest
 from gemflow.providers.gemini_web.driver import GeminiWebProvider, _prompt_text
 
 
 def test_video_duration_only_10_or_15():
-    p = GeminiWebProvider(Settings())
+    p = GeminiWebProvider(S())
     assert p.unsupported_reason(GenRequest(kind="video", prompt="x", duration=8)) is not None
     assert p.unsupported_reason(GenRequest(kind="video", prompt="x", duration=10)) is None
     assert p.unsupported_reason(GenRequest(kind="video", prompt="x", duration=15)) is None

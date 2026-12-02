@@ -10,6 +10,7 @@
   <img alt="MCP" src="https://img.shields.io/badge/MCP-stdio-7c5cff">
   <img alt="platform" src="https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black">
   <img alt="status" src="https://img.shields.io/badge/status-v0.1-d946ef">
+  <img alt="license" src="https://img.shields.io/badge/license-MIT-3fb950">
 </p>
 
 <p align="center">
@@ -37,7 +38,7 @@
 | 🖼️ **이미지** | Flow → Gemini 웹 순서로 시도합니다. 참조 이미지(`--ref`)와 비율, 장 수를 지정할 수 있습니다. |
 | 🎬 **영상** | Flow(Omni 1.2 Flash)와 Gemini 웹(Omni)을 씁니다. 시작 프레임(`--initial-frame`)도 지원합니다. |
 | 🛡️ **비용 승인 게이트** | 유료 API 호출은 **요청 1건당 승인 1건, 호출 1회**입니다. 비대화형이면 호출하지 않고 승인 요청만 냅니다. |
-| 👥 **계정 우선 순서** | `main` 계정의 구독 경로를 모두 쓴 뒤 `backup`로 넘어갑니다. |
+| 👥 **여러 계정, 우선순위 순서** | 등록한 계정의 구독 경로를 첫 계정부터 모두 쓴 뒤 다음 계정으로 넘어갑니다. 계정 이름은 코드에 박혀 있지 않습니다. |
 | 🔌 **CLI + MCP** | 사람은 `gemflow`로, 에이전트는 MCP 도구 9개로 씁니다. |
 | 🔄 **gflow 자동 업데이트** | GitHub에 새 릴리스가 나오면 설치하고 점검합니다. 실패하면 이전 버전으로 되돌립니다. |
 | 📊 **사용량·비용 기록** | 구독 사용 건수, Flow 크레딧, API 달러를 모두 남깁니다. |
@@ -86,11 +87,11 @@ flowchart LR
     K -->|"image · video"| IV
     subgraph MUSIC["🎵 음악 — 구독 경로"]
         direction LR
-        M1["Gemini 웹<br/>main"] --> M2["Gemini 웹<br/>backup"]
+        M1["Gemini 웹<br/>계정 1"] --> M2["Gemini 웹<br/>계정 2"]
     end
     subgraph IV["🖼️ 이미지 · 🎬 영상 — 구독 경로"]
         direction LR
-        F1["Flow<br/>main"] --> G1["Gemini 웹<br/>main"] --> F2["Flow<br/>backup"] --> G2["Gemini 웹<br/>backup"]
+        F1["Flow<br/>계정 1"] --> G1["Gemini 웹<br/>계정 1"] --> F2["Flow<br/>계정 2"] --> G2["Gemini 웹<br/>계정 2"]
     end
     MUSIC -->|한도 소진| A{{"🛡️ 승인 게이트"}}
     IV -->|한도 소진| A
@@ -103,8 +104,8 @@ flowchart LR
 
 | 종류 | 구독 경로 | 대체 (승인 필요, 과금) |
 |---|---|---|
-| 🎵 음악 | Gemini 웹(main) → Gemini 웹(backup) | Lyria 3.5 ($0.08/곡), `--clip`이면 Lyria 3 Clip ($0.04) |
-| 🖼️ 이미지 | Flow(main) → Gemini 웹(main) → Flow(backup) → Gemini 웹(backup) | Nano Banana 2.1, `--pro`면 Nano Banana Pro |
+| 🎵 음악 | Gemini 웹(계정 1) → Gemini 웹(계정 2) | Lyria 3.5 ($0.08/곡), `--clip`이면 Lyria 3 Clip ($0.04) |
+| 🖼️ 이미지 | Flow(계정 1) → Gemini 웹(계정 1) → Flow(계정 2) → Gemini 웹(계정 2) | Nano Banana 2.1, `--pro`면 Nano Banana Pro |
 | 🎬 영상 | 이미지와 같은 순서 | Gemini Omni 1.2 Flash (720p 기준 약 $0.07/초) |
 
 - 다음 경로로 넘어가는 경우는 **한도 소진**과 **미지원 요청** 두 가지뿐입니다.
@@ -126,16 +127,20 @@ flowchart LR
 
 ## 🚀 빠른 시작
 
-필요한 것: Python 3.12+, [uv](https://docs.astral.sh/uv/), 시스템 Chrome, 설치된 [gflow](https://github.com/ffroliva/gflow-cli), Gemini 유료 플랜 계정(Flow에 로그인된 gflow 프로필).
+필요한 것: Python 3.12+, [uv](https://docs.astral.sh/uv/), 시스템 Chrome, 설치된 [gflow](https://github.com/ffroliva/gflow-cli), Gemini 유료 플랜 Google 계정(그 계정으로 Flow에 로그인한 gflow 프로필).
+
+> 처음에는 등록된 계정이 **하나도 없습니다.** 계정 이름은 아무 이름이나 쓸 수 있고(영문·숫자·`-`·`_`, 32자까지) `~/.config/gemflow/accounts.toml`에 저장됩니다.
 
 ```bash
 # 1. 설치
 git clone https://github.com/DeclanJeon/gemflow && cd gemflow
 uv tool install -e .
 
-# 2. 로그인된 gflow 프로필을 Gemini 웹 프로필로 복사 (또는: gemflow auth login --account main)
-gemflow auth import --account main
-gemflow auth import --account backup
+# 2. 계정 등록 — 로그인된 gflow 프로필을 Gemini 웹 프로필로 복사 (또는: gemflow auth login --account main)
+#    먼저 등록한 계정이 우선순위가 높습니다. 계정 이름과 gflow 프로필 이름이 다르면 --gflow-profile 로 연결합니다.
+gemflow auth import --account main                       # gflow 프로필 'main'을 복사
+gemflow auth import --account backup --gflow-profile work # (선택) 두 번째 계정
+gemflow accounts list
 
 # 3. 점검 (한도·비용을 쓰지 않음)
 gemflow doctor
@@ -161,13 +166,14 @@ mkdir -p ~/.config/gemflow && echo 'GEMINI_API_KEY=...' > ~/.config/gemflow/.env
 gemflow music "비 오는 밤의 로파이 피아노" [--clip] [--json]
 gemflow image "노란 고무 오리" --aspect 1:1 -n 2 [--ref a.png] [--pro]
 gemflow video "파도치는 해변 드론샷" --aspect 16:9 --duration 8 [--initial-frame f.png]
-#   공통 옵션: --via gemini_web|flow|api   --account main|backup   --json
+#   공통 옵션: --via gemini_web|flow|api   --account NAME   --json
 
 gemflow approve <approval_id>    # 승인 대기 중인 API 생성을 1회 실행
 gemflow jobs | show <id> | retry <id> | quota | spend | usage [--days 7] | unblock <계정>
-gemflow auth import --account main     # 로그인된 gflow 프로필 복사
-gemflow auth login --account main      # 직접 로그인 (Chrome 창)
-gemflow auth status [--account main]   # 로그인 상태·이메일·플랜 확인
+gemflow accounts list | add NAME [--gflow-profile P] | remove NAME   # 계정 등록 관리 (순서 = 우선순위)
+gemflow auth import --account NAME       # 로그인된 gflow 프로필 복사 + 계정 등록
+gemflow auth login --account NAME        # 직접 로그인 (Chrome 창) + 계정 등록
+gemflow auth status [--account NAME]     # 로그인 상태·이메일·플랜 확인
 gemflow doctor [--live]
 gemflow updater run|status|rollback|unblock <v>|install|uninstall
 ```
@@ -227,7 +233,8 @@ flowchart TD
 | 결과물 | `~/gemflow-output/<종류>/<날짜>/` (파일마다 `.json` 사이드카: 프롬프트, 경로, 비용, 승인 정보, 가사 등) |
 | 상태 DB | `~/.local/state/gemflow/gemflow.db` |
 | Chrome 프로필 | `~/.local/share/gemflow/profiles/` |
-| 설정 | `~/.config/gemflow/config.toml` (경로 순서, 계정, 모델 등) |
+| 계정 | `~/.config/gemflow/accounts.toml` (`gemflow accounts`가 관리) |
+| 설정 | `~/.config/gemflow/config.toml` (경로 순서, 모델 등. 같은 키는 accounts.toml보다 우선) |
 | 가격표 | `~/.config/gemflow/pricing.toml` |
 | 환경변수 | `GEMFLOW_HOME`(모든 경로를 한 폴더 아래로), `GEMINI_API_KEY` |
 
@@ -236,7 +243,7 @@ flowchart TD
 실제로 돌려 보고 알게 된 것들입니다.
 
 ### Google Flow
-- **영상은 성공, 이미지는 거절**: main 프로필로 Flow 영상(omni-1.2-flash, 4초, 1280×720, 12 크레딧)을 실제로 만들었습니다. 같은 시간대에 `image t2i`는 두 계정 모두 Google이 `PUBLIC_ERROR_UNUSUAL_ACTIVITY`로 거절했습니다(과금 없음). 그래서 이미지는 Gemini 웹으로 넘어갑니다. 거절된 경로는 `gemflow unblock <계정>`으로 풀 수 있지만, 연속으로 시도하면 봇 점수만 올라갑니다.
+- **영상은 성공, 이미지는 거절**: 한 프로필로 Flow 영상(omni-1.2-flash, 4초, 1280×720, 12 크레딧)을 실제로 만들었습니다. 같은 시간대에 `image t2i`는 테스트한 두 계정 모두 Google이 `PUBLIC_ERROR_UNUSUAL_ACTIVITY`로 거절했습니다(과금 없음). 그래서 이미지는 Gemini 웹으로 넘어갑니다. 거절된 경로는 `gemflow unblock <계정>`으로 풀 수 있지만, 연속으로 시도하면 봇 점수만 올라갑니다.
 - **영상 모델은 고정합니다.** `--model`을 넘기지 않으면 gflow가 계정의 Flow 화면에 마지막으로 선택된 모델을 쓰고, 그 모델이 지원하는 길이가 달라 실패할 수 있습니다. 기본값은 `omni-1.2-flash`(3~15초)이고 `config.toml`의 `flow_video_model`로 바꿀 수 있습니다.
 
 ### Gemini 웹
@@ -275,6 +282,10 @@ src/gemflow/
 ├── service.py       CLI와 MCP가 함께 쓰는 파사드
 ├── cli.py · mcp_server.py
 ```
+
+## 📄 라이선스
+
+[MIT](LICENSE). gflow는 코드를 복사하지 않고 명령으로 호출만 합니다.
 
 ---
 

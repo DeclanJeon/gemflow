@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 from click.testing import CliRunner
 
+from tests.support import S
 from gemflow import cli
 from gemflow.config import Settings
 from gemflow.domain import GenRequest, QuotaExhausted
@@ -15,7 +16,7 @@ from tests.fakes import FakeProvider
 
 
 def make(tmp_path, gemini=None):
-    s = Settings(output_dir=tmp_path / "out")
+    s = S(output_dir=tmp_path / "out")
     store = Store(tmp_path / "db")
     provs = {"gemini_web": gemini or FakeProvider("gemini_web"), "flow": FakeProvider("flow"),
              "aistudio": FakeProvider("aistudio", billing="metered")}
@@ -93,18 +94,18 @@ def test_cli_image_options_reach_request(tmp_path, monkeypatch):
     svc, provs = make(tmp_path)
     monkeypatch.setattr(cli, "_service", lambda: svc)
     res = CliRunner().invoke(cli.main, ["image", "cat", "--aspect", "1:1", "-n", "2", "--via", "flow",
-                                        "--account", "backup", "--json"])
+                                        "--account", "bob", "--json"])
     assert res.exit_code == 0, res.output
-    assert provs["flow"].calls == [("backup", "cat")]
+    assert provs["flow"].calls == [("bob", "cat")]
     job = svc.store.get_job(json.loads(res.output)["job_id"])
     assert GenRequest.from_json(job["request"]).count == 2
 
 
 def test_cli_unblock_and_quota(tmp_path, monkeypatch):
     svc, _ = make(tmp_path)
-    svc.store.block_account("flow:main", "waf")
+    svc.store.block_account("flow:alice", "waf")
     monkeypatch.setattr(cli, "_service", lambda: svc)
     out = CliRunner().invoke(cli.main, ["quota", "--json"]).output
-    assert json.loads(out)["blocked_accounts"][0]["account"] == "flow:main"
-    assert CliRunner().invoke(cli.main, ["unblock", "main"]).exit_code == 0
-    assert svc.store.account_blocked("flow:main") is None
+    assert json.loads(out)["blocked_accounts"][0]["account"] == "flow:alice"
+    assert CliRunner().invoke(cli.main, ["unblock", "alice"]).exit_code == 0
+    assert svc.store.account_blocked("flow:alice") is None

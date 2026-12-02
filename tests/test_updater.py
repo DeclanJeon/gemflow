@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from tests.support import S
 from gemflow.config import Settings
 from gemflow.providers.flow import CONTRACT
 from gemflow.store import Store
@@ -66,7 +67,7 @@ class FakeGflow:
 def mk(tmp_path, http=None, gflow=None):
     store = Store(tmp_path / "db")
     notes = []
-    u = Updater(Settings(), store, http=http or FakeHttp(), runner=gflow or FakeGflow(), notify=notes.append)
+    u = Updater(S(), store, http=http or FakeHttp(), runner=gflow or FakeGflow(), notify=notes.append)
     u.gflow_lock_dir = tmp_path / "no-locks"
     return u, store, notes
 
@@ -130,7 +131,7 @@ def test_deferred_when_gflow_profile_lease_held(tmp_path):
     import fcntl
     locks = tmp_path / "locks"
     locks.mkdir()
-    f = open(locks / "profile_main-abc.lock", "w")
+    f = open(locks / "profile_alice-abc.lock", "w")
     fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     u, *_ = mk(tmp_path)
     u.gflow_lock_dir = locks

@@ -2,11 +2,30 @@
 
 from __future__ import annotations
 
+import json
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from gemflow import paths
+
+
+ACCOUNT_NAME = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+
+
+def validate_account_name(name: str) -> None:
+    """Names become directory names and route keys (``provider:name:kind``): keep them boring."""
+    if not ACCOUNT_NAME.fullmatch(name or ""):
+        raise ValueError(f"계정 이름은 영문·숫자·-·_ 1~32자: {name!r}")
+
+
+def accounts_file() -> Path:
+    return paths.config_dir() / "accounts.toml"
+
+
+def _toml_key(k: str) -> str:
+    return k if re.fullmatch(r"[A-Za-z0-9_-]+", k) else json.dumps(k, ensure_ascii=False)
 
 
 def _default_order() -> dict[str, list[str]]:
@@ -25,7 +44,9 @@ def _default_models() -> dict[str, str]:
 
 @dataclass
 class Settings:
-    accounts: list[str] = field(default_factory=lambda: ["main", "backup"])
+    # Names of your Google accounts, primary first. Empty until you run `gemflow auth import|login --account NAME`
+    # (or `gemflow accounts add NAME`); they are stored in <config_dir>/accounts.toml.
+    accounts: list[str] = field(default_factory=list)
     gflow_profiles: dict[str, str] = field(default_factory=dict)
     order: dict[str, list[str]] = field(default_factory=_default_order)
     metered: dict[str, str] = field(
@@ -50,9 +71,46 @@ class Settings:
     def gflow_profile(self, account: str) -> str:
         return self.gflow_profiles.get(account, account)
 
+    # ---- account registry (accounts.toml, written by gemflow itself) ---------------
+    def add_account(self, name: str, gflow_profile: str | None = None) -> bool:
+        """Register an account (appended = lower priority). Returns False if it already existed."""
+        validate_account_name(name)
+        added = name not in self.accounts
+        if added:
+            self.accounts.append(name)
+        if gflow_profile and gflow_profile != name:
+            self.gflow_profiles[name] = gflow_profile
+        elif gflow_profile == name:
+            self.gflow_profiles.pop(name, None)
+        self._save_accounts()
+        return added
+
+    def remove_account(self, name: str) -> bool:
+        if name not in self.accounts:
+            return False
+        self.accounts.remove(name)
+        self.gflow_profiles.pop(name, None)
+        self._save_accounts()
+        return True
+
+    def _save_accounts(self) -> None:
+        path = accounts_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lines = ["# managed by gemflow (gemflow accounts ...); config.toml overrides these", f"accounts = {json.dumps(self.accounts, ensure_ascii=False)}"]
+        used = {k: v for k, v in self.gflow_profiles.items() if k in self.accounts}
+        if used:
+            lines += ["", "[gflow_profiles]"]
+            lines += [f"{_toml_key(k)} = {json.dumps(v, ensure_ascii=False)}" for k, v in used.items()]
+        path.write_text("\n".join(lines) + "\n")
+
     @classmethod
     def load(cls, path: Path | None = None) -> Settings:
         s = cls()
+        af = accounts_file()
+        if af.is_file():
+            reg = tomllib.loads(af.read_text())
+            s.accounts = list(reg.get("accounts", []))
+            s.gflow_profiles = dict(reg.get("gflow_profiles", {}))
         path = path or paths.config_dir() / "config.toml"
         if not path.is_file():
             return s

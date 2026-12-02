@@ -2,8 +2,8 @@ from gemflow import systemd
 
 
 def test_units_render(tmp_path):
-    svc, timer = systemd.render("/home/<user>/.local/bin/gemflow")
-    assert "ExecStart=/home/<user>/.local/bin/gemflow updater run" in svc
+    svc, timer = systemd.render("/home/user/.local/bin/gemflow")
+    assert "ExecStart=/home/user/.local/bin/gemflow updater run" in svc
     assert "OnCalendar=*:0/30" in timer and "Persistent=true" in timer
 
 

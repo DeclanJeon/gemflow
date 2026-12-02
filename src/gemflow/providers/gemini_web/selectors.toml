@@ -1,4 +1,4 @@
-# Gemini web UI hooks (recon 2026-12-02, ko-KR UI, Ultra account). Edit here when the UI changes.
+# Gemini web UI hooks (recon 2026-12-02, ko-KR UI, paid-plan account). Edit here when the UI changes.
 [ui]
 url = "https://gemini.google.com/app"
 prompt_input = "div.ql-editor[contenteditable='true']"

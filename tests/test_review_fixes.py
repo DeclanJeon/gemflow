@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from tests.support import S
 from gemflow.config import Settings
 from gemflow.domain import GenRequest, QuotaExhausted, Success, Transient, UiDrift
 from gemflow.providers.gemini_web.state import classify
@@ -21,9 +22,9 @@ def test_c1_gemini_reset_time_does_not_break_next_run(tmp_path):
     q = classify("사용량 한도에 도달했습니다. 오후 3:10에 다시 사용할 수 있습니다.",
                  "https://gemini.google.com/app", datetime.now().astimezone())
     svc, provs = make(tmp_path)
-    provs["gemini_web"].outcomes = {"main": [q]}
-    assert svc.submit(GenRequest(kind="music", prompt="a")).route == "gemini_web:backup"
-    assert svc.submit(GenRequest(kind="music", prompt="b")).route == "gemini_web:backup"
+    provs["gemini_web"].outcomes = {"alice": [q]}
+    assert svc.submit(GenRequest(kind="music", prompt="a")).route == "gemini_web:bob"
+    assert svc.submit(GenRequest(kind="music", prompt="b")).route == "gemini_web:bob"
     assert svc.quota()["exhausted_routes"]
 
 
@@ -115,7 +116,7 @@ def test_i3_aistudio_partial_images_kept(tmp_path):
             return SimpleNamespace(output_image=SimpleNamespace(data=base64.b64encode(b"i").decode(),
                                                                 mime_type="image/png"), output_text=None, usage=None)
 
-    out = AiStudioProvider(Settings(), lambda: "k", lambda k: C()).generate(
+    out = AiStudioProvider(S(), lambda: "k", lambda k: C()).generate(
         GenRequest(kind="image", prompt="x", count=3), None, tmp_path)
     assert isinstance(out, Success) and len(out.files) == 1 and out.meta["partial"] == "1/3"
 
