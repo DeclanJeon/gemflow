@@ -38,7 +38,6 @@ class Settings:
     gate_wait_s: float = 900.0
     flow_max_credits: int = 100
     flow_image_model: str = "nano2"
-    flow_display: str = "xvfb"  # "xvfb": headed Chrome on a virtual display; "native": the real desktop
     submit_jitter_s: tuple[float, float] = (5.0, 15.0)
     quota_retry_hours: float = 5.0
     notify: bool = True
