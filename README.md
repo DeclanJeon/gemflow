@@ -169,6 +169,11 @@ gemflow image "노란 고무 오리" --aspect 1:1 -n 2 [--ref a.png] [--pro]
 gemflow video "파도치는 해변 드론샷" --aspect 16:9 --duration 8 [--initial-frame f.png]
 #   공통 옵션: --via gemini_web|flow|api   --account NAME   --json
 
+# Flow 크레딧 없이 조립: 클립 + Lyria 음악 + 내레이션 → MP4 (로컬 ffmpeg/PyAV)
+gemflow compose a.mp4 b.mp4 --music bgm.mp3 --out-file final.mp4
+gemflow compose clip.mp4 --music-prompt "잔잔한 피아노 BGM" --voiceover-text nar.txt
+gemflow compose clip.mp4 --music bgm.mp3 --music-volume 0.2 --no-duck
+
 gemflow approve <approval_id>    # 승인 대기 중인 API 생성을 1회 실행
 gemflow jobs | show <id> | retry <id> | quota | spend | usage [--days 7] | unblock <계정>
 gemflow accounts list | add NAME [--gflow-profile P] | remove NAME   # 계정 등록 관리 (순서 = 우선순위)

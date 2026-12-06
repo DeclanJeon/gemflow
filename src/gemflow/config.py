@@ -63,6 +63,9 @@ class Settings:
     # account, and e.g. "심층 분석 (Neon)" cannot call the music/video tools, so we pin one and restore the old one.
     gemini_web_mode: str = "자동 모드"
     flow_video_model: str = "omni-1.2-flash"  # pinned: without --model gflow uses the account's last UI selection
+    # Narration voice for `gemflow compose --voiceover-text` (edge-tts provider). Korean by default;
+    # `edge-tts --list-voices` shows the others. Flow credits are never used for narration.
+    narrate_voice: str = "ko-KR-SunHiNeural"
     submit_jitter_s: tuple[float, float] = (5.0, 15.0)
     quota_retry_hours: float = 5.0
     notify: bool = True

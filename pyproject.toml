@@ -12,7 +12,8 @@ dependencies = [
   "playwright>=1.50",
   "google-genai>=3.0",
   "mcp>=1.10",
-  "gflow-cli>=0.111",  # Google Flow driver; installed together with gemflow, kept current by `gemflow updater`
+  "gflow-cli[chain]>=0.111",  # Google Flow driver; [chain] adds PyAV for local `gflow video assemble`
+  # (gemflow compose joins clips + Lyria music + narration without touching Flow)
 ]
 
 [project.scripts]

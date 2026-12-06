@@ -115,6 +115,53 @@ def video(prompt, frame, aspect, duration, via, account, as_json):
 
 
 @main.command()
+@click.argument("clips", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False))
+@click.option("--out-file", type=click.Path(dir_okay=False), default=None, help="출력 MP4 (기본: 출력폴더/compose)")
+@click.option("--music", type=click.Path(exists=True, dir_okay=False), default=None, help="완성된 음악 파일")
+@click.option("--music-prompt", default=None, help="음악을 생성해 넣음 (구독 Lyria 우선, 소진 시 승인 후 API)")
+@click.option("--music-clip", is_flag=True, help="음악을 30초 클립으로 요청 (API: lyria-3-clip-preview)")
+@click.option("--voiceover", type=click.Path(exists=True, dir_okay=False), default=None, help="완성된 내레이션 파일")
+@click.option("--voiceover-text", type=click.Path(exists=True, dir_okay=False), default=None,
+              help="내레이션 텍스트 파일 (gflow audio narrate로 합성)")
+@click.option("--voice", default=None, help="내레이션 음성 ID")
+@click.option("--music-volume", default=0.3, type=click.FloatRange(0.0, 1.0))
+@click.option("--voiceover-volume", default=1.0, type=click.FloatRange(0.0, 1.0))
+@click.option("--clip-volume", default=1.0, type=click.FloatRange(0.0, 1.0))
+@click.option("--no-duck", is_flag=True, help="보이스오버 아래로 음악을 낮추지 않음")
+@common
+def compose(clips, out_file, music, music_prompt, music_clip, voiceover, voiceover_text, voice, music_volume,
+            voiceover_volume, clip_volume, no_duck, as_json, via, account):
+    """Flow 클립 + Lyria 음악 + 내레이션을 하나의 영상으로 합친다 (Flow 크레딧 0)."""
+    from gemflow import compose as C
+
+    settings = _service().settings
+    out = Path(out_file) if out_file else C.default_out_file(settings)
+    try:
+        if music and music_prompt:
+            raise click.UsageError("--music 과 --music-prompt 중 하나만")
+        if voiceover and voiceover_text:
+            raise click.UsageError("--voiceover 와 --voiceover-text 중 하나만")
+        if music_prompt:
+            if via == "flow":
+                raise click.UsageError("Flow는 음악을 만들지 않음")
+            music = str(C.generate_music(settings, music_prompt, clip=music_clip, via=via, account=account))
+        vo = voiceover
+        if voiceover_text:
+            voice_tmp = out.with_name(out.stem + "-voice.mp3")
+            vo = str(C.narrate(settings, Path(voiceover_text).read_text(encoding="utf-8"), voice_tmp, voice=voice))
+        path = C.assemble(settings, [Path(c) for c in clips], out, music=Path(music) if music else None,
+                          voiceover=Path(vo) if vo else None, music_volume=music_volume,
+                          voiceover_volume=voiceover_volume, clip_volume=clip_volume, duck=not no_duck)
+    except C.ComposeError as e:
+        click.echo(str(e), err=True)
+        sys.exit(1)
+    if as_json:
+        click.echo(json.dumps({"out_file": str(path)}, ensure_ascii=False, indent=2))
+    else:
+        click.echo(str(path))
+
+
+@main.command()
 @click.argument("approval_id")
 @click.option("--json", "as_json", is_flag=True)
 def approve(approval_id, as_json):

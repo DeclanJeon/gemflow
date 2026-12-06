@@ -1,0 +1,71 @@
+# 설계: 미디어 경로 재편 (Flow = 이미지·영상 / Lyria = 음악 / 로컬 = 조립)
+
+작성 2026-12-06 · gflow는 그대로 두고 gemflow 안에서만 경로를 바꾼다.
+
+## 0. 결정 한 줄
+
+**"돈이 나가는 경로는 마지막, 품질 손실이 있는 경로는 그 다음, 무료·품질 경로가 먼저."**
+이미지·영상은 Flow가 정본, 음악은 Lyria를 **구독 표면(Gemini 앱)으로 먼저** 쓰고, API는 승인 게이트를 통과한 폴백으로만.
+
+## 1. 왜 이 배치인가 (실측 근거)
+
+| 종류 | Flow | Gemini 앱(구독) | Lyria API | 결론 |
+|---|---|---|---|---|
+| 이미지 | 무료(크레딧 미소모), Nano Banana Pro/2.1, 참조 10장, 비율 5종 | 무료, 1024px PNG | 과금 | **Flow 우선**, 웹 폴백 |
+| 영상 | 크레딧 과금이지만 길이 3–15s·해상도·참조·캐릭터·확장 제어 | 10/15초 고정, 1개, 통제 없음 | 과금 | **Flow 우선**, 웹 폴백(용량·차단 시) |
+| 음악 | **없음** | Lyria 3, 구독 한도 내 무과금, MP3 44.1kHz(실측 1~2분) | `lyria-3.5` 3분, 초당 과금 | **Gemini 앱 우선**, API는 승인 폴백 |
+| 조립·자막·BGM 믹스 | 없음(Scene Builder는 Flow 안에서만) | 없음 | — | **로컬 `gflow video assemble`** (크레딧 0) |
+
+- AI Studio 웹은 음악 "무료 티어"가 아니다(Lyria는 API 과금 모델). 그래서 무료 음악 경로는 **Gemini 앱 = Lyria 3** 하나로 정리한다.
+- Google Vids의 Lyria도 구독에 포함되지만 타임라인 UI 작업이라 자동화 대상이 아니다(사람이 쓸 때만).
+- 2026-12-02 실측: Gemini 웹 30초 요청 → 실제 1:00 트랙, 음악 1회 73초 성공, 과금 없음.
+
+## 2. 라우팅 매트릭스 (config.toml `order` / `metered`)
+
+```
+kind=image : flow:ACCT → gemini_web:ACCT → aistudio(승인 필요)
+kind=video : flow:ACCT → gemini_web:ACCT → aistudio(승인 필요)
+kind=music : gemini_web:ACCT → aistudio(승인 필요)      # Lyria 3 → lyria-3.5
+```
+- 계정은 `accounts.toml` 순서 = 우선순위. 차단된 계정은 건너뛰고 다음 계정으로.
+- 같은 kind의 소진·차단만 기록(`route:kind` 키)해 다른 kind를 막지 않는다.
+
+## 3. 파이프라인
+
+```
+프롬프트 ─┬─ image  ── Flow image t2i/i2i ─┐
+          ├─ video  ── Flow video t2v/i2v ─┤   (gflow CLI, --json 계약만 사용)
+          │                               ├─ compose: assemble(크레딧 0) ── 최종 MP4
+          ├─ music  ── Lyria(Gemini 앱) ───┤     ├ --music (BGM)
+          │           └ 승인 시 lyria-3.5 ─┘     ├ --voiceover (edge/gemini TTS)
+          └─ narration ── gflow audio narrate ────┘  └ --duck 로 음악 자동 덕킹
+```
+
+## 4. 새로 넣은 것: `gemflow compose`
+
+| 옵션 | 동작 |
+|---|---|
+| `--music FILE` / `--music-prompt TEXT` | 완성 음악 또는 라우터로 음악 생성(구독 Lyria 우선) |
+| `--voiceover FILE` / `--voiceover-text FILE` | 녹음 파일 또는 `gflow audio narrate`로 즉시 합성(기본 음성 `ko-KR-SunHiNeural`) |
+| `--music-volume` `--voiceover-volume` `--clip-volume` `--no-duck` | 믹스 제어(기본 음악 0.3 + 덕킹) |
+| `--out-file` | 기본 `~/gemflow-output/compose/compose-<시각>.mp4` |
+
+- 구현: `src/gemflow/compose.py` (테스트 10개, `tests/test_compose.py`)
+- 의존성: `gflow-cli[chain]`(PyAV) + `[tts]`(edge-tts) — 조립·내레이션이 로컬이므로 필수
+- 실패는 `ComposeError`로 모아 stderr 꼬리만 보여준다. Flow 크레딧은 절대 쓰지 않는다.
+
+## 5. 안전장치 (Flow를 정본으로 쓰기 위한 조건)
+
+1. **WAF 거부는 누적된다** — `PUBLIC_ERROR_UNUSUAL_ACTIVITY`가 한 번 뜨면 그 프로필은 `blocked`로 남고, `gemflow unblock <route>`는 사람이 확인한 뒤에만.
+2. **크레딧 상한** — `flow_max_credits`(기본 100)로 사전 견적 초과 제출을 막는다.
+3. **제출 지터** — `submit_jitter_s`(5–15초)로 폭주를 피한다.
+4. **폴백 유지** — Flow가 막히면 gemini_web이 즉시 이어받는다(오늘 118건이 이 경로로 성공).
+5. **프로필 잠금** — `profile-locked`는 `Unsupported`로 처리해 다음 경로로 넘긴다.
+6. **무음 원본** — BGM을 얹을 영상은 Flow 프로젝트 설정의 *Return silent videos*를 켜거나, compose에서 `--clip-volume 0`으로 원음을 죽인다.
+
+## 6. 다음 단계 (아직 안 함)
+
+- `compose`도 job으로 기록(현재는 store 밖에서 끝남) → `gemflow jobs`/`usage`에 조립 이력 노출.
+- 씬 단위 manifest: 여러 클립 + 씬 순서 + 자막을 한 파일(`movie.toml` 유사)로 선언 → `gflow movie run`까지 위임.
+- Flow 캐릭터/인물 일관성을 compose 전에 자동 점검(같은 Character로 생성된 클립인지).
+- MCP 도구에 `compose` 추가.
