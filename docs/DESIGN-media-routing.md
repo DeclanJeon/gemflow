@@ -4,16 +4,18 @@
 
 ## 0. 결정 한 줄
 
-**"돈이 나가는 경로는 마지막, 품질 손실이 있는 경로는 그 다음, 무료·품질 경로가 먼저."**
-이미지·영상은 Flow가 정본, 음악은 Lyria를 **구독 표면(Gemini 앱)으로 먼저** 쓰고, API는 승인 게이트를 통과한 폴백으로만.
+**"이미지·영상은 Flow, 음악은 Lyria, 안 되면 Gemini 웹."** (요구사항 그대로)
+`order`가 우선순위의 정본이며 provider-major로 해석된다 — 한 공급자를 모든 계정에서 시도한 뒤 다음 공급자로 간다.
+Lyria API는 과금 경로이므로 승인 게이트를 통과해야 하고, 키가 없으면 즉시 건너뛰어 Gemini 웹의 Lyria 3(무료)로 내려간다.
+무료로만 돌리고 싶으면 `config.toml`에서 `[order] music = ["gemini_web"]`로 바꾸면 된다.
 
 ## 1. 왜 이 배치인가 (실측 근거)
 
-| 종류 | Flow | Gemini 앱(구독) | Lyria API | 결론 |
+| 종류 | Flow | Gemini 앱(구독) | Lyria API | 결론(기본 order) |
 |---|---|---|---|---|
 | 이미지 | 무료(크레딧 미소모), Nano Banana Pro/2.1, 참조 10장, 비율 5종 | 무료, 1024px PNG | 과금 | **Flow 우선**, 웹 폴백 |
 | 영상 | 크레딧 과금이지만 길이 3–15s·해상도·참조·캐릭터·확장 제어 | 10/15초 고정, 1개, 통제 없음 | 과금 | **Flow 우선**, 웹 폴백(용량·차단 시) |
-| 음악 | **없음** | Lyria 3, 구독 한도 내 무과금, MP3 44.1kHz(실측 1~2분) | `lyria-3.5` 3분, 초당 과금 | **Gemini 앱 우선**, API는 승인 폴백 |
+| 음악 | **없음** | Lyria 3, 구독 한도 내 무과금, MP3 44.1kHz(실측 1~2분) | `lyria-3.5` 3분, 곡당 $0.08 | **Lyria API 우선**(승인), Gemini 앱은 무료 폴백 |
 | 조립·자막·BGM 믹스 | 없음(Scene Builder는 Flow 안에서만) | 없음 | — | **로컬 `gflow video assemble`** (크레딧 0) |
 
 - AI Studio 웹은 음악 "무료 티어"가 아니다(Lyria는 API 과금 모델). 그래서 무료 음악 경로는 **Gemini 앱 = Lyria 3** 하나로 정리한다.
@@ -23,12 +25,15 @@
 ## 2. 라우팅 매트릭스 (config.toml `order` / `metered`)
 
 ```
-kind=image : flow:ACCT → gemini_web:ACCT → aistudio(승인 필요)
-kind=video : flow:ACCT → gemini_web:ACCT → aistudio(승인 필요)
-kind=music : gemini_web:ACCT → aistudio(승인 필요)      # Lyria 3 → lyria-3.5
+kind=image : flow:ACCT → … → gemini_web:ACCT → … → aistudio(승인)
+kind=video : flow:ACCT → … → gemini_web:ACCT → … → aistudio(승인)
+kind=music : lyria(승인) → gemini_web:ACCT → …          # Lyria API → Gemini 앱 Lyria 3
 ```
 - 계정은 `accounts.toml` 순서 = 우선순위. 차단된 계정은 건너뛰고 다음 계정으로.
+- 과금 공급자(`lyria`, `aistudio`)도 `order`에 넣을 수 있다. 자격이 없으면(키 없음) 그 자리에서 아래로 내려간다.
+- 확인: `gemflow routes` (생성·과금 없음).
 - 같은 kind의 소진·차단만 기록(`route:kind` 키)해 다른 kind를 막지 않는다.
+- 과금 경로가 앞에 있어도 **사용 자격이 없으면 아래로 내려간다**(키 없음·모델 미지원). 승인을 **거절**하면 그 job은 보류(held)로 끝나고 Gemini 웹으로 새지 않는다 — 사람의 거절은 존중한다.
 
 ## 3. 파이프라인
 
@@ -36,8 +41,8 @@ kind=music : gemini_web:ACCT → aistudio(승인 필요)      # Lyria 3 → lyri
 프롬프트 ─┬─ image  ── Flow image t2i/i2i ─┐
           ├─ video  ── Flow video t2v/i2v ─┤   (gflow CLI, --json 계약만 사용)
           │                               ├─ compose: assemble(크레딧 0) ── 최종 MP4
-          ├─ music  ── Lyria(Gemini 앱) ───┤     ├ --music (BGM)
-          │           └ 승인 시 lyria-3.5 ─┘     ├ --voiceover (edge/gemini TTS)
+          ├─ music  ── Lyria API(승인) ────┤     ├ --music (BGM)
+          │           └ 없으면 Gemini 앱 ───┘     ├ --voiceover (edge/gemini TTS)
           └─ narration ── gflow audio narrate ────┘  └ --duck 로 음악 자동 덕킹
 ```
 
@@ -45,7 +50,7 @@ kind=music : gemini_web:ACCT → aistudio(승인 필요)      # Lyria 3 → lyri
 
 | 옵션 | 동작 |
 |---|---|
-| `--music FILE` / `--music-prompt TEXT` | 완성 음악 또는 라우터로 음악 생성(구독 Lyria 우선) |
+| `--music FILE` / `--music-prompt TEXT` | 완성 음악 또는 라우터로 음악 생성(Lyria 우선, 없으면 Gemini 앱) |
 | `--voiceover FILE` / `--voiceover-text FILE` | 녹음 파일 또는 `gflow audio narrate`로 즉시 합성(기본 음성 `ko-KR-SunHiNeural`) |
 | `--music-volume` `--voiceover-volume` `--clip-volume` `--no-duck` | 믹스 제어(기본 음악 0.3 + 덕킹) |
 | `--out-file` | 기본 `~/gemflow-output/compose/compose-<시각>.mp4` |

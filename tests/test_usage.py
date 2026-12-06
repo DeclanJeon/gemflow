@@ -25,10 +25,11 @@ def test_every_success_is_recorded_with_billing_and_credits(tmp_path):
 
 def test_api_cost_included_in_usage(tmp_path):
     svc, provs = make(tmp_path)
+    provs["lyria"].unsupported = None  # API key present: Lyria is the metered music route
     provs["gemini_web"].outcomes = {"*": [QuotaExhausted()] * 2}
     svc.submit(GenRequest(kind="music", prompt="m"), approver=lambda a: True)
     u = svc.usage(days=1)
-    assert u["totals"]["usd"] == 0.08 and u["by_route"][0]["route"] == "aistudio"
+    assert u["totals"]["usd"] == 0.08 and u["by_route"][0]["route"] == "lyria"
 
 
 def test_failed_jobs_counted_separately(tmp_path):

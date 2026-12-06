@@ -22,10 +22,11 @@ def test_tools_listed():
 
 def test_music_needs_approval_then_approve(tmp_path, monkeypatch):
     svc, provs = make(tmp_path)
+    provs["lyria"].unsupported = None  # API key present: Lyria leads for music
     provs["gemini_web"].outcomes = {"*": [QuotaExhausted(), QuotaExhausted()]}
     monkeypatch.setattr(mcp_server, "_svc", svc)
     r = call("gemflow_music", {"prompt": "lofi"})
-    assert r["status"] == "needs_approval" and provs["aistudio"].calls == []
+    assert r["status"] == "needs_approval" and provs["lyria"].calls == []
     assert "사용자" in r["instruction"]
     ok = call("gemflow_approve", {"approval_id": r["approval"]["approval_id"]})
     assert ok["status"] == "succeeded"

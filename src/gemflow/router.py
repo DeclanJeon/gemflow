@@ -76,15 +76,31 @@ class Router:
 
     # ---- planning ---------------------------------------------------------
     def plan(self, req: GenRequest, via: str | None, account: str | None) -> list[Route]:
+        """Routes in **provider priority** order, as written in config.toml.
+
+        ``order`` is the authority: the first provider listed is tried first on every account before the
+        next provider gets a turn. That is what "이미지·영상은 Flow, 음악은 Lyria, 안 되면 Gemini 웹" means
+        operationally. A metered provider (Lyria API) may appear in ``order``; it carries no account and
+        the router still gates it behind approval. ``metered`` is the last-resort API for kinds that do
+        not name one themselves.
+        """
         accounts = [account] if account else list(self.settings.accounts)
+        order = list(self.settings.order.get(req.kind, []))
         routes: list[Route] = []
         if via != "api":
-            for acct in accounts:
-                for prov in self.settings.order.get(req.kind, []):
-                    if via in (None, prov):
-                        routes.append(Route(prov, acct))
-        if via in (None, "api"):
-            routes.append(Route(self.settings.metered.get(req.kind, API)))
+            for name in order:
+                if via not in (None, name):
+                    continue
+                prov = self.providers.get(name)
+                if prov is None:
+                    continue
+                if prov.billing == "metered":
+                    routes.append(Route(name))
+                else:
+                    routes.extend(Route(name, acct) for acct in accounts)
+        fallback = self.settings.metered.get(req.kind, API)
+        if via in (None, "api") and fallback not in order and fallback in self.providers:
+            routes.append(Route(fallback))
         return routes
 
     # ---- execution --------------------------------------------------------
@@ -117,14 +133,26 @@ class Router:
         blocked_seen = False
         usable = 0  # subscription routes that were not skipped for an account block
         notes: list[str] = []
-        for route in self.plan(req, job["via"], job["account"]):
+        routes = self.plan(req, job["via"], job["account"])
+        for i, route in enumerate(routes):
+            last = i == len(routes) - 1
             prov = self.providers.get(route.provider)
             if prov is None:
                 continue
             if prov.billing == "metered":
-                if blocked_seen and usable == 0 and via_default(job["via"]):
+                if blocked_seen and usable == 0 and via_default(job["via"]) and last:
                     return self._fail(job_id, None, "blocked",
                                       "모든 계정이 차단됨 — 확인 후 `gemflow unblock <계정>`: " + "; ".join(notes))
+                # A metered route that the user listed *before* a subscription route (Lyria -> Gemini web)
+                # must be able to fall through: unusable API is not a reason to stop when a free path
+                # is queued behind it. A refusal of the cost approval still stops the job by design.
+                if reason := prov.unsupported_reason(req):
+                    self.store.add_attempt(job_id, route.key, "Unsupported", reason)
+                    notes.append(f"{route.key}: {reason}")
+                    if last:
+                        return self._finish(job_id, "held", "held", None,
+                                            detail="API 경로 사용 불가: " + reason + " | " + "; ".join(notes))
+                    continue
                 return self._metered_gate(job_id, req, route, prov, approver, notes)
             if reason := self.store.account_blocked(route.key):
                 self.store.add_attempt(job_id, route.key, "skipped", f"계정 차단: {reason}")
@@ -172,7 +200,7 @@ class Router:
                 case Transient():
                     return self._fail(job_id, route, "transient", f"{route.key}: {out.detail}")
         detail = "사용 가능한 경로 없음: " + "; ".join(notes)
-        if blocked_seen and all("차단" in n for n in notes):
+        if blocked_seen and usable == 0:
             return self._fail(job_id, None, "blocked", detail)
         return self._finish(job_id, "held", "held", None, detail=detail)
 

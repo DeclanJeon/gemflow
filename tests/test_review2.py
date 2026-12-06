@@ -28,7 +28,8 @@ def env(tmp_path):
     s = S(output_dir=tmp_path / "out")
     store = Store(tmp_path / "db", clock=clock)
     provs = {"gemini_web": FakeProvider("gemini_web"), "flow": FakeProvider("flow"),
-             "aistudio": FakeProvider("aistudio", billing="metered")}
+             "aistudio": FakeProvider("aistudio", billing="metered"),
+             "lyria": FakeProvider("lyria", billing="metered", unsupported="GEMINI_API_KEY 없음")}  # no key = falls through to the Gemini app
     return Router(s, store, provs), store, provs, clock
 
 
@@ -193,11 +194,12 @@ def test_m4_approval_survives_update_window(env):
 
     r, store, provs, _ = env
     r.settings.gate_wait_s = 0.5
+    provs["lyria"].unsupported = None  # API key present: Lyria leads for music
     provs["gemini_web"].outcomes = {"*": [QuotaExhausted()] * 2}
     res = r.run(job(store))
-    with gate.update_window():  # an update is installing; AI Studio does not depend on gflow
+    with gate.update_window():  # an update is installing; the Lyria API does not depend on gflow
         ok = r.approve(res.approval["approval_id"], "mcp")
-    assert ok.status == "succeeded" and len(provs["aistudio"].calls) == 1
+    assert ok.status == "succeeded" and len(provs["lyria"].calls) == 1
 
 
 # M5 ---------------------------------------------------------------------------
@@ -286,8 +288,8 @@ def test_m10_unknown_price_success_recorded_as_unknown(env, tmp_path):
         def estimate(self, req):
             return Estimate(0.0, 0.0, "mystery", "가격 정보 없음", known=False)
 
-    provs["aistudio"] = Unpriced("aistudio", billing="metered")
-    provs["aistudio"].outcomes = {None: [Success(files=[f], meta={"model": "mystery"})]}
+    provs["lyria"] = Unpriced("lyria", billing="metered")
+    provs["lyria"].outcomes = {None: [Success(files=[f], meta={"model": "mystery"})]}
     provs["gemini_web"].outcomes = {"*": [QuotaExhausted()] * 2}
     res = r.run(job(store), approver=lambda a: True)
     assert res.status == "succeeded"

@@ -32,11 +32,12 @@ class Service:
         from gemflow.providers.aistudio import AiStudioProvider
         from gemflow.providers.flow import FlowProvider
         from gemflow.providers.gemini_web.driver import GeminiWebProvider
+        from gemflow.providers.lyria import LyriaProvider
 
         settings = Settings.load()
         store = Store(paths.db_path())
         providers = {"gemini_web": GeminiWebProvider(settings), "flow": FlowProvider(settings),
-                     "aistudio": AiStudioProvider(settings)}
+                     "aistudio": AiStudioProvider(settings), "lyria": LyriaProvider(settings)}
         return cls(settings, store, Router(settings, store, providers))
 
     # ---- submit -----------------------------------------------------------

@@ -25,7 +25,8 @@ def env(tmp_path):
     s = S(output_dir=tmp_path / "out")
     store = Store(tmp_path / "db", clock=clock)
     provs = {"gemini_web": FakeProvider("gemini_web"), "flow": FakeProvider("flow"),
-             "aistudio": FakeProvider("aistudio", billing="metered")}
+             "aistudio": FakeProvider("aistudio", billing="metered"),
+             "lyria": FakeProvider("lyria", billing="metered", unsupported="GEMINI_API_KEY 없음")}  # no key = falls through to the Gemini app
     return Router(s, store, provs), store, provs, clock
 
 
@@ -33,15 +34,17 @@ def job(store, kind="music", prompt="p", via=None, account=None):
     return store.create_job(GenRequest(kind=kind, prompt=prompt), via, account)
 
 
-def test_plan_account_major_order(env):
+def test_plan_provider_major_order(env):
+    """config.toml `order` is the authority: Flow/Lyria first on every account before the next provider."""
     r, *_ = env
     music = [x.key for x in r.plan(GenRequest(kind="music", prompt="p"), None, None)]
-    assert music == ["gemini_web:alice", "gemini_web:bob", "aistudio"]
+    assert music == ["lyria", "gemini_web:alice", "gemini_web:bob"]
     image = [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), None, None)]
-    assert image == ["flow:alice", "gemini_web:alice", "flow:bob", "gemini_web:bob", "aistudio"]
+    assert image == ["flow:alice", "flow:bob", "gemini_web:alice", "gemini_web:bob", "aistudio"]
     assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "gemini_web", "bob")] == [
         "gemini_web:bob"]
     assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "api", None)] == ["aistudio"]
+    assert [x.key for x in r.plan(GenRequest(kind="music", prompt="p"), "lyria", None)] == ["lyria"]
 
 
 def test_success_saves_artifacts(env):
@@ -81,13 +84,13 @@ def test_blocked_skips_account_and_persists(env):
     r, store, provs, _ = env
     provs["flow"].outcomes = {"alice": [Blocked("waf")]}
     res = r.run(job(store, kind="image"))
-    # a Flow WAF block is scoped to that profile (flow:alice); Gemini web for the same account still works
-    assert res.route == "gemini_web:alice"
+    # a Flow WAF block is scoped to that profile (flow:alice); another account's Flow is tried next
+    assert res.route == "flow:bob"
     assert store.account_blocked("flow:alice") == "waf" and store.account_blocked("gemini_web:alice") is None
     provs["flow"].calls.clear()
     r.run(job(store, kind="image", prompt="again"))
-    assert provs["flow"].calls == []  # flow:alice stays skipped; next time Flow bob is not even needed
-    assert store.get_job(store.list_jobs(1)[0]["id"])["route"] == "gemini_web:alice"
+    assert provs["flow"].calls == [("bob", "again")]  # flow:alice stays skipped, flow:bob still first
+    assert store.get_job(store.list_jobs(1)[0]["id"])["route"] == "flow:bob"
 
 
 def test_subscription_transient_retried_once(env):
@@ -103,44 +106,49 @@ def _exhaust(provs):
 
 def test_noninteractive_never_calls_metered(env):
     r, store, provs, _ = env
+    provs["lyria"].unsupported = None  # API key present: Lyria is the first music route
     _exhaust(provs)
     res = r.run(job(store))
     assert res.status == "needs_approval" and res.exit_code == 20
     assert res.approval["estimate_usd"] == [0.08, 0.08] and res.approval["approval_id"]
-    assert provs["aistudio"].calls == []
+    assert provs["lyria"].calls == []
     assert store.get_job(res.job_id)["status"] == "needs_approval"
 
 
 def test_tty_approver_yes_calls_once_and_records_spend(env):
     r, store, provs, _ = env
+    provs["lyria"].unsupported = None  # API key present: Lyria is the first music route
     _exhaust(provs)
     seen = []
     res = r.run(job(store), approver=lambda a: seen.append(a) or True)
-    assert res.status == "succeeded" and res.route == "aistudio"
-    assert len(provs["aistudio"].calls) == 1 and seen[0]["model"] == "aistudio-model"
+    assert res.status == "succeeded" and res.route == "lyria"
+    assert len(provs["lyria"].calls) == 1 and seen[0]["model"] == "lyria-model"
     assert abs(store.month_spend() - 0.08) < 1e-9
     assert store.get_approval(seen[0]["approval_id"])["method"] == "cli-tty"
 
 
 def test_tty_approver_no_holds(env):
     r, store, provs, _ = env
+    provs["lyria"].unsupported = None  # API key present: Lyria is the first music route
     _exhaust(provs)
     res = r.run(job(store), approver=lambda a: False)
-    assert res.status == "held" and res.exit_code == 21 and provs["aistudio"].calls == []
+    assert res.status == "held" and res.exit_code == 21 and provs["lyria"].calls == []
 
 
 def test_approve_flow(env):
     r, store, provs, _ = env
+    provs["lyria"].unsupported = None  # API key present: Lyria is the first music route
     _exhaust(provs)
     res = r.run(job(store))
     ok = r.approve(res.approval["approval_id"], "mcp")
-    assert ok.status == "succeeded" and len(provs["aistudio"].calls) == 1
+    assert ok.status == "succeeded" and len(provs["lyria"].calls) == 1
     again = r.approve(res.approval["approval_id"], "mcp")
-    assert again.status == "rejected" and len(provs["aistudio"].calls) == 1
+    assert again.status == "rejected" and len(provs["lyria"].calls) == 1
 
 
 def test_approve_rejects_expired_and_mismatched(env, tmp_path):
     r, store, provs, clock = env
+    provs["lyria"].unsupported = None  # API key present: Lyria is the first music route
     _exhaust(provs)
     res = r.run(job(store))
     clock.t += timedelta(minutes=16)
@@ -156,17 +164,18 @@ def test_approve_rejects_expired_and_mismatched(env, tmp_path):
     res2 = r.run(jid)
     ref.write_bytes(b"b")
     mm = r.approve(res2.approval["approval_id"], "mcp")
-    assert mm.status == "rejected" and provs["aistudio"].calls == []
+    assert mm.status == "rejected" and provs["lyria"].calls == []
     assert r.approve("nope", "mcp").status == "rejected"
 
 
 def test_metered_transient_not_retried(env):
     r, store, provs, _ = env
+    provs["lyria"].unsupported = None  # API key present: Lyria is the first music route
     _exhaust(provs)
-    provs["aistudio"].outcomes = {None: [Transient("timeout"), "ok"]}
+    provs["lyria"].outcomes = {None: [Transient("timeout"), "ok"]}
     res = r.run(job(store), approver=lambda a: True)
     assert res.status == "failed" and res.exit_code == 40
-    assert len(provs["aistudio"].calls) == 1
+    assert len(provs["lyria"].calls) == 1
     rows = store.spend_rows()
     assert rows[0]["status"] == "unknown"
 
@@ -181,8 +190,7 @@ def test_via_without_metered_ends_held(env):
 def test_metered_unsupported_without_key(env):
     r, store, provs, _ = env
     _exhaust(provs)
-    provs["aistudio"].unsupported = "GEMINI_API_KEY 없음"
-    res = r.run(job(store))
+    res = r.run(job(store))  # lyria is unsupported without a key by default in these fixtures
     assert res.status == "held" and res.exit_code == 21 and "GEMINI_API_KEY" in res.detail
 
 

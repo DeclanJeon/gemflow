@@ -30,7 +30,7 @@ def test_paths_respect_gemflow_home(gemflow_home):
 
 def test_settings_defaults():
     s = Settings.load()
-    assert s.order["music"] == ["gemini_web"]
+    assert s.order["music"] == ["lyria", "gemini_web"]         # Lyria first, Gemini app fallback
     assert s.order["image"] == ["flow", "gemini_web"]
     assert s.accounts == []  # no accounts are baked in: users register their own
     assert s.approval_ttl_s == 900
@@ -45,7 +45,7 @@ def test_settings_override(gemflow_home):
     s = Settings.load()
     assert s.accounts == ["bob"]
     assert s.order["image"] == ["gemini_web"]
-    assert s.order["music"] == ["gemini_web"]
+    assert s.order["music"] == ["lyria", "gemini_web"]         # Lyria first, Gemini app fallback
 
 
 def test_route_key():

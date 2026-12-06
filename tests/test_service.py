@@ -19,7 +19,8 @@ def make(tmp_path, gemini=None):
     s = S(output_dir=tmp_path / "out")
     store = Store(tmp_path / "db")
     provs = {"gemini_web": gemini or FakeProvider("gemini_web"), "flow": FakeProvider("flow"),
-             "aistudio": FakeProvider("aistudio", billing="metered")}
+             "aistudio": FakeProvider("aistudio", billing="metered"),
+             "lyria": FakeProvider("lyria", billing="metered", unsupported="GEMINI_API_KEY 없음")}  # no key = falls through to the Gemini app
     return Service(s, store, Router(s, store, provs)), provs
 
 
@@ -57,6 +58,7 @@ def test_background_returns_result_when_fast(tmp_path):
 
 def test_needs_approval_resubmit_reuses_and_expired_is_held(tmp_path):
     svc, provs = make(tmp_path)
+    provs["lyria"].unsupported = None  # API key present: Lyria leads for music
     provs["gemini_web"].outcomes = {"*": [QuotaExhausted(), QuotaExhausted()]}
     req = GenRequest(kind="music", prompt="y")
     a = svc.submit(req)
@@ -79,12 +81,13 @@ def test_retry_held_job(tmp_path):
 
 def test_cli_music_noninteractive_needs_approval_exit20(tmp_path, monkeypatch):
     svc, provs = make(tmp_path)
+    provs["lyria"].unsupported = None  # API key present: Lyria leads for music
     provs["gemini_web"].outcomes = {"*": [QuotaExhausted(), QuotaExhausted()]}
     monkeypatch.setattr(cli, "_service", lambda: svc)
     res = CliRunner().invoke(cli.main, ["music", "lofi", "--json"])
     assert res.exit_code == 20, res.output
     data = json.loads(res.output)
-    assert data["status"] == "needs_approval" and provs["aistudio"].calls == []
+    assert data["status"] == "needs_approval" and provs["lyria"].calls == []
     res2 = CliRunner().invoke(cli.main, ["approve", data["approval"]["approval_id"], "--json"])
     assert res2.exit_code == 0 and json.loads(res2.output)["status"] == "succeeded"
     assert svc.store.get_approval(data["approval"]["approval_id"])["method"] == "cli-approve"

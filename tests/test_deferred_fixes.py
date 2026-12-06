@@ -28,7 +28,8 @@ def env(tmp_path):
     s = S(output_dir=tmp_path / "out")
     store = Store(tmp_path / "db", clock=clock)
     provs = {"gemini_web": FakeProvider("gemini_web"), "flow": FakeProvider("flow"),
-             "aistudio": FakeProvider("aistudio", billing="metered")}
+             "aistudio": FakeProvider("aistudio", billing="metered"),
+             "lyria": FakeProvider("lyria", billing="metered", unsupported="GEMINI_API_KEY 없음")}  # no key = falls through to the Gemini app
     return Router(s, store, provs), store, provs, clock
 
 
@@ -137,6 +138,7 @@ def test_m6_blocked_plus_quota_still_offers_api(env):
     r, store, provs, _ = env
     store.block_account("gemini_web:alice", "waf")
     provs["gemini_web"].outcomes = {"bob": [QuotaExhausted()]}
+    provs["lyria"].unsupported = None  # API key present: Lyria is the music fallback the user approves
     assert r.run(job(store)).status == "needs_approval"
 
 

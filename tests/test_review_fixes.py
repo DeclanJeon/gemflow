@@ -60,6 +60,7 @@ def test_i1_concurrent_submit_creates_one_job(tmp_path, monkeypatch):
 # I2 ---------------------------------------------------------------------------
 def test_i2_retry_supersedes_old_approval(tmp_path):
     svc, provs = make(tmp_path)
+    provs["lyria"].unsupported = None  # API key present: Lyria leads for music
     provs["gemini_web"].outcomes = {"*": [QuotaExhausted()] * 4}
     a = svc.submit(GenRequest(kind="music", prompt="p"))
     svc.store.clear_quota()
@@ -68,31 +69,33 @@ def test_i2_retry_supersedes_old_approval(tmp_path):
     assert old != new
     assert svc.approve(old, "mcp").status == "rejected"
     assert svc.approve(new, "mcp").status == "succeeded"
-    assert len(provs["aistudio"].calls) == 1
+    assert len(provs["lyria"].calls) == 1
 
 
 def test_i2_concurrent_approve_same_job_calls_once(tmp_path, monkeypatch):
     svc, provs = make(tmp_path)
+    provs["lyria"].unsupported = None  # API key present: Lyria leads for music
     provs["gemini_web"].outcomes = {"*": [QuotaExhausted()] * 2}
     a = svc.submit(GenRequest(kind="music", prompt="p"))
     # forge a second live approval for the same job (as a race would)
     from gemflow.domain import Estimate
     job = svc.store.get_job(a.job_id)
-    second = svc.store.create_approval(a.job_id, job["digest"], "aistudio", "m", Estimate(0.08, 0.08, "m"), 900)
+    second = svc.store.create_approval(a.job_id, job["digest"], "lyria", "m", Estimate(0.08, 0.08, "m"), 900)
     out = []
     ts = [threading.Thread(target=lambda x=x: out.append(svc.approve(x, "mcp")))
           for x in (a.approval["approval_id"], second)]
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert sorted(r.status for r in out) == ["rejected", "succeeded"]
-    assert len(provs["aistudio"].calls) == 1
+    assert len(provs["lyria"].calls) == 1
 
 
 # I3 ---------------------------------------------------------------------------
 def test_i3_metered_drift_records_unknown_spend(tmp_path):
     svc, provs = make(tmp_path)
+    provs["lyria"].unsupported = None  # API key present: Lyria leads for music
     provs["gemini_web"].outcomes = {"*": [QuotaExhausted()] * 2}
-    provs["aistudio"].outcomes = {None: [UiDrift("no output")]}
+    provs["lyria"].outcomes = {None: [UiDrift("no output")]}
     r = svc.submit(GenRequest(kind="music", prompt="p"), approver=lambda a: True)
     assert r.status == "failed"
     assert [x["status"] for x in svc.store.spend_rows()] == ["unknown"]

@@ -58,8 +58,8 @@ def _run(req: GenRequest, via, account, as_json) -> None:
 
 
 _common = [
-    click.option("--via", type=click.Choice(["gemini_web", "flow", "api"]), default=None,
-                 help="경로 고정 (api여도 승인은 받음)"),
+    click.option("--via", type=click.Choice(["flow", "lyria", "gemini_web", "api"]), default=None,
+                 help="경로 고정: flow(이미지·영상) | lyria(음악 API) | gemini_web | api (api여도 승인은 받음)"),
     click.option("--account", default=None, help="이 계정만 사용 (gemflow accounts list 참고)"),
     click.option("--json", "as_json", is_flag=True, help="JSON 출력, 승인 질문 없음"),
 ]
@@ -159,6 +159,35 @@ def compose(clips, out_file, music, music_prompt, music_clip, voiceover, voiceov
         click.echo(json.dumps({"out_file": str(path)}, ensure_ascii=False, indent=2))
     else:
         click.echo(str(path))
+
+
+@main.command()
+@click.option("--json", "as_json", is_flag=True)
+def routes(as_json):
+    """지금 설정으로 각 종류가 어떤 순서로 시도되는지 보여준다 (생성·과금 없음)."""
+    from gemflow.domain import KINDS
+
+    svc = _service()
+    out: dict[str, list[dict]] = {}
+    for kind in KINDS:
+        rows = []
+        for route in svc.router.plan(GenRequest(kind=kind, prompt="preview"), None, None):
+            prov = svc.router.providers.get(route.provider)
+            rows.append({"route": route.key, "billing": getattr(prov, "billing", "?"),
+                         "unavailable": prov.unsupported_reason(GenRequest(kind=kind, prompt="preview"))
+                         if prov else "공급자 없음"})
+        out[kind] = rows
+    if as_json:
+        click.echo(json.dumps(out, ensure_ascii=False, indent=2))
+        return
+    for kind, rows in out.items():
+        click.echo(f"{kind:<6} " + " → ".join(r["route"] for r in rows) or f"{kind:<6} (경로 없음)")
+        for r in rows:
+            tag = f"  [과금]" if r["billing"] == "metered" else ""
+            if r["unavailable"]:
+                tag += f"  (지금 불가: {r['unavailable']})"
+            if tag:
+                click.echo(f"         {r['route']}{tag}")
 
 
 @main.command()

@@ -78,39 +78,38 @@
 
 ## 🔁 처리 순서
 
-계정 우선으로 구독 경로를 모두 시도하고, 그래도 안 되면 승인 게이트를 거쳐 API로 넘어갑니다.
+**config.toml `order`가 우선순위의 정본입니다** (provider-major: 한 공급자를 모든 계정에서 시도한 뒤 다음 공급자로).
+기본값은 요구사항 그대로 **이미지·영상 = Flow, 음악 = Lyria, 안 되면 Gemini 웹**입니다.
 
 ```mermaid
 flowchart LR
     R(["요청<br/>music · image · video"]) --> K{"종류"}
-    K -->|music| MUSIC
-    K -->|"image · video"| IV
-    subgraph MUSIC["🎵 음악 — 구독 경로"]
-        direction LR
-        M1["Gemini 웹<br/>계정 1"] --> M2["Gemini 웹<br/>계정 2"]
-    end
-    subgraph IV["🖼️ 이미지 · 🎬 영상 — 구독 경로"]
-        direction LR
-        F1["Flow<br/>계정 1"] --> G1["Gemini 웹<br/>계정 1"] --> F2["Flow<br/>계정 2"] --> G2["Gemini 웹<br/>계정 2"]
-    end
-    MUSIC -->|한도 소진| A{{"🛡️ 승인 게이트"}}
-    IV -->|한도 소진| A
-    A -->|"승인 1건 = API 1회"| API["AI Studio API<br/>Lyria · Nano Banana · Omni"]
+    K -->|music| L["🎵 Lyria API<br/>lyria-3.5 / clip"]
+    L -->|"키 없음 · 한도 · 미지원"| M1["Gemini 웹<br/>Lyria 3 (무료)"]
+    K -->|"image · video"| F1["🖼️🎬 Flow<br/>계정 1 → 계정 2"]
+    F1 -->|"차단 · 한도"| G1["Gemini 웹<br/>계정 1 → 계정 2"]
+    G1 -->|"한도 소진"| A{{"🛡️ 승인 게이트"}}
+    M1 -->|"한도 소진"| A
+    A -->|"승인 1건 = API 1회"| API["API<br/>Lyria · Nano Banana · Omni"]
     A -->|"거절 · 비대화형"| H[("보류 held<br/>종료 코드 20/21")]
-    MUSIC -->|성공| S[("파일 + .json 사이드카<br/>사용량·비용 기록")]
-    IV -->|성공| S
+    L -->|성공| S[("파일 + .json 사이드카<br/>사용량·비용 기록")]
+    F1 -->|성공| S
+    M1 -->|성공| S
     API -->|성공| S
 ```
 
-| 종류 | 구독 경로 | 대체 (승인 필요, 과금) |
-|---|---|---|
-| 🎵 음악 | Gemini 웹(계정 1) → Gemini 웹(계정 2) | Lyria 3.5 ($0.08/곡), `--clip`이면 Lyria 3 Clip ($0.04) |
-| 🖼️ 이미지 | Flow(계정 1) → Gemini 웹(계정 1) → Flow(계정 2) → Gemini 웹(계정 2) | Nano Banana 2.1, `--pro`면 Nano Banana Pro |
-| 🎬 영상 | 이미지와 같은 순서 | Gemini Omni 1.2 Flash (720p 기준 약 $0.07/초) |
+| 종류 | 1순위 | 2순위 | 대체 (승인 필요, 과금) |
+|---|---|---|---|
+| 🎵 음악 | **Lyria API** (`lyria-3.5`, `--clip`이면 `lyria-3-clip-preview`) | Gemini 웹 = **Lyria 3**(구독 한도, 과금 없음) | Lyria 3.5 ($0.08/곡) |
+| 🖼️ 이미지 | **Flow**(계정 1 → 계정 2) | Gemini 웹 | Nano Banana 2.1, `--pro`면 Nano Banana Pro |
+| 🎬 영상 | **Flow**(계정 1 → 계정 2) | Gemini 웹 | Gemini Omni 1.2 Flash (720p 기준 약 $0.07/초) |
 
-- 다음 경로로 넘어가는 경우는 **한도 소진**과 **미지원 요청** 두 가지뿐입니다.
-- Google이 **차단**(WAF·비정상 활동)하면 차단된 경로(예: `flow:main`)만 건너뜁니다. Flow의 봇 점수는 브라우저 프로필 단위이기 때문에 같은 계정의 Gemini 웹은 계속 씁니다. 차단은 `gemflow unblock <계정>`으로만 풀립니다. 모든 구독 경로가 차단되면 API로 넘어가지 않고 종료 코드 10으로 끝납니다.
+- `gemflow routes` — 지금 설정에서 각 종류가 실제로 어떤 순서로 시도되는지, 어느 경로가 지금 불가한지(키 없음 등)를 **생성 없이** 보여줍니다.
+- 음악의 Lyria API는 키(`GEMINI_API_KEY`)가 없으면 즉시 건너뛰고 Gemini 웹으로 내려갑니다. 키가 있으면 과금 전에 승인 게이트가 먼저 뜹니다(거절하면 보류, 자동으로 Gemini 웹으로 새지 않음).
+- 다음 경로로 넘어가는 경우는 **한도 소진**, **미지원 요청**, **차단**, 그리고 **앞 순서의 과금 경로가 사용 불가**한 경우입니다.
+- Google이 **차단**(WAF·비정상 활동)하면 차단된 경로(예: `flow:main`)만 건너뜁니다. Flow의 봇 점수는 브라우저 프로필 단위이므로 같은 계정의 Gemini 웹은 계속 씁니다. 차단은 `gemflow unblock <계정>`으로만 풀립니다. 모든 구독 경로가 차단되면 API로 넘어가지 않고 종료 코드 10으로 끝납니다.
 - 그 밖의 문제(로그인 만료, 화면 변경, 콘텐츠 거절, 일시 오류)가 생기면 다른 경로로 넘어가지 않고 멈춥니다.
+- 순서 바꾸기: `~/.config/gemflow/config.toml`에 `[order]` / `[metered]`를 적으면 됩니다(예: 음악을 무료로만 쓰려면 `music = ["gemini_web"]`).
 
 ## 🛡️ 비용 승인
 
@@ -167,7 +166,7 @@ mkdir -p ~/.config/gemflow && echo 'GEMINI_API_KEY=...' > ~/.config/gemflow/.env
 gemflow music "비 오는 밤의 로파이 피아노" [--clip] [--json]
 gemflow image "노란 고무 오리" --aspect 1:1 -n 2 [--ref a.png] [--pro]
 gemflow video "파도치는 해변 드론샷" --aspect 16:9 --duration 8 [--initial-frame f.png]
-#   공통 옵션: --via gemini_web|flow|api   --account NAME   --json
+#   공통 옵션: --via flow|lyria|gemini_web|api   --account NAME   --json
 
 # Flow 크레딧 없이 조립: 클립 + Lyria 음악 + 내레이션 → MP4 (로컬 ffmpeg/PyAV)
 gemflow compose a.mp4 b.mp4 --music bgm.mp3 --out-file final.mp4
@@ -175,6 +174,7 @@ gemflow compose clip.mp4 --music-prompt "잔잔한 피아노 BGM" --voiceover-te
 gemflow compose clip.mp4 --music bgm.mp3 --music-volume 0.2 --no-duck
 
 gemflow approve <approval_id>    # 승인 대기 중인 API 생성을 1회 실행
+gemflow routes [--json]          # 지금 설정의 시도 순서·불가 사유 (생성 없음)
 gemflow jobs | show <id> | retry <id> | quota | spend | usage [--days 7] | unblock <계정>
 gemflow accounts list | add NAME [--gflow-profile P] | remove NAME   # 계정 등록 관리 (순서 = 우선순위)
 gemflow auth import --account NAME       # 로그인된 gflow 프로필 복사 + 계정 등록
