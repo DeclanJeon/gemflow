@@ -55,7 +55,8 @@ kind=music : lyria(승인) → gemini_web:ACCT → …          # Lyria API → 
 | `--music-volume` `--voiceover-volume` `--clip-volume` `--no-duck` | 믹스 제어(기본 음악 0.3 + 덕킹) |
 | `--out-file` | 기본 `~/gemflow-output/compose/compose-<시각>.mp4` |
 
-- 구현: `src/gemflow/compose.py` (테스트 10개, `tests/test_compose.py`)
+- 구현: `src/gemflow/compose.py` (테스트 11개, `tests/test_compose.py`)
+- **산출물 계보**: 결과 옆에 `<파일>.json` 사이드카를 남긴다 — 입력 클립·음악·내레이션의 sha256/바이트, 클립·음악·보이스 볼륨과 덕킹, 실제 gflow 명령, 소요 시간. 과금 기록이 아니라 **재현 기록**이며 jobs/usage에는 넣지 않는다(0크레딧 로컬 작업).
 - 의존성: `gflow-cli[chain]`(PyAV) + `[tts]`(edge-tts) — 조립·내레이션이 로컬이므로 필수
 - 실패는 `ComposeError`로 모아 stderr 꼬리만 보여준다. Flow 크레딧은 절대 쓰지 않는다.
 

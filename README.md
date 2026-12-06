@@ -172,6 +172,7 @@ gemflow video "파도치는 해변 드론샷" --aspect 16:9 --duration 8 [--init
 gemflow compose a.mp4 b.mp4 --music bgm.mp3 --out-file final.mp4
 gemflow compose clip.mp4 --music-prompt "잔잔한 피아노 BGM" --voiceover-text nar.txt
 gemflow compose clip.mp4 --music bgm.mp3 --music-volume 0.2 --no-duck
+#   결과 옆에 <파일>.json 사이드카: 입력 클립·음악·내레이션의 sha256, 믹스 값, 실제 gflow 명령
 
 gemflow approve <approval_id>    # 승인 대기 중인 API 생성을 1회 실행
 gemflow routes [--json]          # 지금 설정의 시도 순서·불가 사유 (생성 없음)

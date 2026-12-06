@@ -115,3 +115,22 @@ def test_default_out_file_is_under_output_dir(tmp_path, monkeypatch):
 def test_parse_outputs_tolerates_plain_text():
     assert compose.parse_outputs('{"ok": 1}') == {"ok": 1}
     assert compose.parse_outputs("not json") == {}
+
+
+def test_assemble_writes_reproducible_sidecar(tmp_path):
+    clip = tmp_path / "a.mp4"
+    clip.write_bytes(b"mp4-bytes")
+    music = tmp_path / "b.mp3"
+    music.write_bytes(b"mp3-bytes")
+    out = tmp_path / "o.mp4"
+    compose.assemble(S(), [clip], out, music=music, music_volume=0.25, runner=Runner(touch=True))
+    side = compose.sidecar_path(out)
+    assert side.is_file()
+    data = json.loads(side.read_text())
+    assert data["kind"] == "compose" and data["file"] == out.name
+    assert data["inputs"]["clips"][0]["sha256"] == compose._fingerprint(clip)["sha256"]
+    assert data["inputs"]["music"]["bytes"] == len(b"mp3-bytes")
+    assert data["inputs"]["voiceover"] is None
+    assert data["params"] == {"clip_volume": 1.0, "music_volume": 0.25, "voiceover_volume": 1.0, "duck": True}
+    assert data["command"][1:3] == ["video", "assemble"]
+    assert "flow_credits" not in data and "cost_usd" not in data  # local work is never billed

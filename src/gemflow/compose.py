@@ -14,8 +14,10 @@ possible charge is a Lyria API fallback the user approves explicitly.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
+import time
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -30,6 +32,48 @@ Runner = Callable[[list[str], dict[str, str], float], tuple[int, str, str]]
 
 class ComposeError(RuntimeError):
     """A step of the compose pipeline failed; the message is meant for the user."""
+
+
+def sidecar_path(out_file: Path) -> Path:
+    """Sidecar next to the artifact, same convention as generated media (``<file>.json``)."""
+    return out_file.with_name(out_file.name + ".json")
+
+
+def _fingerprint(p: Path) -> dict:
+    p = Path(p).resolve()  # absolute paths: a sidecar has to make sense from another directory
+    h = hashlib.sha256()
+    with p.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return {"path": str(p), "sha256": h.hexdigest(), "bytes": p.stat().st_size}
+
+
+def write_sidecar(out_file: Path, *, clips: Sequence[Path], music: Path | None, voiceover: Path | None,
+                  params: dict, argv: list[str], elapsed_s: float) -> Path:
+    """Record how this MP4 was made: inputs (with hashes), mix settings and the exact command.
+
+    Compose is local and free, so nothing here is a billing record — it exists so a finished video can
+    be reproduced later (which clip, which music, which level) without keeping the whole pipeline alive.
+    """
+    side = sidecar_path(out_file)
+    data = {
+        "tool": "gemflow compose",
+        "kind": "compose",
+        "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "elapsed_s": round(elapsed_s, 1),
+        "out": _fingerprint(out_file),
+        "inputs": {
+            "clips": [_fingerprint(Path(c)) for c in clips],
+            "music": _fingerprint(Path(music)) if music else None,
+            "voiceover": _fingerprint(Path(voiceover)) if voiceover else None,
+        },
+        "params": params,
+        "command": argv,
+        "note": "로컬 합성 — Flow 크레딧·API 비용 없음",
+        "file": out_file.name,
+    }
+    side.write_text(json.dumps(data, ensure_ascii=False, indent=2))
+    return side
 
 
 def _env() -> dict[str, str]:
@@ -100,9 +144,14 @@ def assemble(settings: Settings, clips: Sequence[Path], out_file: Path, music: P
         argv += ["--music", str(music)]
     if voiceover:
         argv += ["--voiceover", str(voiceover)]
+    started = time.monotonic()
     code, out, err = _run(argv, runner, 1800.0)
     if code != 0 or not out_file.exists():
         raise ComposeError(f"합성 실패 (exit {code}): {_tail(err or out)}")
+    write_sidecar(out_file, clips=clips, music=music, voiceover=voiceover, argv=argv,
+                  elapsed_s=time.monotonic() - started,
+                  params={"clip_volume": clip_volume, "music_volume": music_volume,
+                          "voiceover_volume": voiceover_volume, "duck": duck})
     return out_file
 
 
