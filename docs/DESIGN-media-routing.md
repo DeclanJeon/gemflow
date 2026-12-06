@@ -68,6 +68,13 @@ kind=music : lyria(승인) → gemini_web:ACCT → …          # Lyria API → 
 5. **프로필 잠금** — `profile-locked`는 `Unsupported`로 처리해 다음 경로로 넘긴다.
 6. **무음 원본** — BGM을 얹을 영상은 Flow 프로젝트 설정의 *Return silent videos*를 켜거나, compose에서 `--clip-volume 0`으로 원음을 죽인다.
 
+## 5.1 모델 지정
+
+`--model`은 요청 단위로 모델을 고정한다(job digest에 포함 → 같은 요청 중복 제거도 모델별).
+- Flow 별칭: `veo-lite`(= Veo 3.1 Lite) · `veo-fast` · `veo-quality` · `omni-1.2-flash` · `nano2` · `nano-pro` · `nano2-lite`
+- API 모델 id: `lyria-3.5` · `lyria-3-clip-preview` · `gemini-nano-banana-2.1` · `gemini-3-pro-image` · `gemini-omni-1.2-flash`
+- 실측(2026-12-06): `veo-lite` 8초 720p = **5 크레딧**, 24fps h264+aac, 워터마크 없음.
+
 ## 6. 다음 단계 (아직 안 함)
 
 - `compose`도 job으로 기록(현재는 store 밖에서 끝남) → `gemflow jobs`/`usage`에 조립 이력 노출.

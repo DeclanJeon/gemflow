@@ -23,6 +23,7 @@ class GenRequest:
     duration: int | None = None
     clip: bool = False
     pro: bool = False
+    model: str | None = None  # per-request model override (Flow alias like veo-lite, or an API model id)
 
     def validate(self) -> None:
         if not self.prompt.strip():
@@ -46,6 +47,7 @@ class GenRequest:
     def from_json(cls, s: str) -> GenRequest:
         d = json.loads(s)
         d["refs"] = tuple(d.get("refs") or ())
+        d.setdefault("model", None)
         return cls(**d)
 
     def digest(self) -> str:

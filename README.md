@@ -165,7 +165,7 @@ mkdir -p ~/.config/gemflow && echo 'GEMINI_API_KEY=...' > ~/.config/gemflow/.env
 ```bash
 gemflow music "비 오는 밤의 로파이 피아노" [--clip] [--json]
 gemflow image "노란 고무 오리" --aspect 1:1 -n 2 [--ref a.png] [--pro]
-gemflow video "파도치는 해변 드론샷" --aspect 16:9 --duration 8 [--initial-frame f.png]
+gemflow video "파도치는 해변 드론샷" --aspect 16:9 --duration 8 [--initial-frame f.png] [--model veo-lite]
 #   공통 옵션: --via flow|lyria|gemini_web|api   --account NAME   --json
 
 # Flow 크레딧 없이 조립: 클립 + Lyria 음악 + 내레이션 → MP4 (로컬 ffmpeg/PyAV)
@@ -175,6 +175,7 @@ gemflow compose clip.mp4 --music bgm.mp3 --music-volume 0.2 --no-duck
 
 gemflow approve <approval_id>    # 승인 대기 중인 API 생성을 1회 실행
 gemflow routes [--json]          # 지금 설정의 시도 순서·불가 사유 (생성 없음)
+#   --model: 모델 직접 지정 (Flow 별칭 veo-lite/veo-fast/omni-1.2-flash/nano2/nano-pro, 또는 API 모델 id)
 gemflow jobs | show <id> | retry <id> | quota | spend | usage [--days 7] | unblock <계정>
 gemflow accounts list | add NAME [--gflow-profile P] | remove NAME   # 계정 등록 관리 (순서 = 우선순위)
 gemflow auth import --account NAME       # 로그인된 gflow 프로필 복사 + 계정 등록

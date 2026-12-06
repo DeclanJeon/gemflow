@@ -62,6 +62,8 @@ class AiStudioProvider:
         self._client_factory = client_factory
 
     def model_for(self, req: GenRequest) -> str:
+        if req.model:
+            return req.model
         m = self.settings.models
         if req.kind == "music":
             return m["music_clip"] if req.clip else m["music"]

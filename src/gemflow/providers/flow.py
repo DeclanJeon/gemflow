@@ -158,7 +158,7 @@ class FlowProvider:
             argv = [g, "image", sub, req.prompt]
             for r in req.refs:
                 argv += ["--ref", r]
-            argv += ["--model", "nano-pro" if req.pro else self.settings.flow_image_model,
+            argv += ["--model", "nano-pro" if req.pro else (req.model or self.settings.flow_image_model),
                      "--count", str(req.count), "--out", str(out_dir)]
             if req.aspect:
                 argv += ["--aspect", req.aspect]
@@ -167,7 +167,7 @@ class FlowProvider:
                 argv = [g, "video", "i2v", "--initial-frame", req.refs[0], req.prompt]
             else:
                 argv = [g, "video", "t2v", req.prompt]
-            argv += ["--model", self.settings.flow_video_model,
+            argv += ["--model", req.model or self.settings.flow_video_model,
                      "--max-credits", str(self.settings.flow_max_credits), "--out-dir", str(out_dir)]
             if req.aspect:
                 argv += ["--aspect", req.aspect]

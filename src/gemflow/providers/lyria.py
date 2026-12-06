@@ -25,5 +25,7 @@ class LyriaProvider(AiStudioProvider):
         return super().unsupported_reason(req)
 
     def model_for(self, req: GenRequest) -> str:
+        if req.model:
+            return req.model
         m = self.settings.models
         return m["music_clip"] if req.clip else m["music"]

@@ -136,3 +136,18 @@ def test_video_model_is_pinned_not_the_accounts_ui_selection():
 
 def test_contract_requires_video_model_option():
     assert "--model" in CONTRACT[("video", "t2v")] and "--model" in CONTRACT[("video", "i2v")]
+
+
+def test_model_override_reaches_gflow_argv(tmp_path):
+    (tmp_path / "m.png").write_bytes(b"png")
+    r = Runner(0, fx("ok_image.json", tmp_path))
+    p = FlowProvider(S(), runner=r)
+    p.generate(GenRequest(kind="image", prompt="cat", model="nano-pro"), "alice", tmp_path)
+    argv, _ = r.calls[0]
+    assert argv[argv.index("--model") + 1] == "nano-pro"
+
+
+def test_request_model_survives_store_roundtrip():
+    req = GenRequest(kind="video", prompt="p", model="veo-lite")
+    assert GenRequest.from_json(req.to_json()).model == "veo-lite"
+    assert GenRequest.from_json('{"kind": "video", "prompt": "p"}').model is None

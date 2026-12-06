@@ -81,12 +81,14 @@ def main() -> None:
 @click.argument("prompt")
 @click.option("--clip", is_flag=True, help="30초 클립 (API: lyria-3-clip-preview)")
 @click.option("--image", "refs", multiple=True, type=click.Path(exists=True, dir_okay=False))
+@click.option("--model", default=None, help="모델 직접 지정 (예: lyria-3-clip-preview)")
 @common
-def music(prompt, clip, refs, via, account, as_json):
+def music(prompt, clip, refs, model, via, account, as_json):
     """음악 생성."""
     if via == "flow":
         raise click.UsageError("Flow는 음악을 만들지 않음")
-    _run(GenRequest(kind="music", prompt=prompt, clip=clip, refs=tuple(refs)), via, account, as_json)
+    _run(GenRequest(kind="music", prompt=prompt, clip=clip, refs=tuple(refs), model=model),
+         via, account, as_json)
 
 
 @main.command()
@@ -95,11 +97,12 @@ def music(prompt, clip, refs, via, account, as_json):
 @click.option("--aspect", default=None)
 @click.option("-n", "--count", default=1, type=click.IntRange(1, 4))
 @click.option("--pro", is_flag=True, help="Nano Banana Pro")
+@click.option("--model", default=None, help="모델 직접 지정 (Flow: nano2, nano-pro …)")
 @common
-def image(prompt, refs, aspect, count, pro, via, account, as_json):
+def image(prompt, refs, aspect, count, pro, model, via, account, as_json):
     """이미지 생성."""
-    _run(GenRequest(kind="image", prompt=prompt, refs=tuple(refs), aspect=aspect, count=count, pro=pro),
-         via, account, as_json)
+    _run(GenRequest(kind="image", prompt=prompt, refs=tuple(refs), aspect=aspect, count=count, pro=pro,
+                    model=model), via, account, as_json)
 
 
 @main.command()
@@ -107,11 +110,13 @@ def image(prompt, refs, aspect, count, pro, via, account, as_json):
 @click.option("--initial-frame", "frame", type=click.Path(exists=True, dir_okay=False), default=None)
 @click.option("--aspect", type=click.Choice(["9:16", "16:9"]), default=None)
 @click.option("--duration", type=click.IntRange(3, 15), default=None)
+@click.option("--model", default=None, help="모델 직접 지정 (Flow: veo-lite, veo-fast, omni-1.2-flash …)")
 @common
-def video(prompt, frame, aspect, duration, via, account, as_json):
+def video(prompt, frame, aspect, duration, model, via, account, as_json):
     """영상 생성."""
     refs = (frame,) if frame else ()
-    _run(GenRequest(kind="video", prompt=prompt, refs=refs, aspect=aspect, duration=duration), via, account, as_json)
+    _run(GenRequest(kind="video", prompt=prompt, refs=refs, aspect=aspect, duration=duration, model=model),
+         via, account, as_json)
 
 
 @main.command()
