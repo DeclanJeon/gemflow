@@ -1,0 +1,24 @@
+# Flow Music UI hooks. Role/accessibility-name entries are authoritative; CSS strings are fallbacks.
+[ui]
+url = "https://www.flowmusic.app/"
+create_song = "Create a song"
+composer_input = "Chat message"
+submit = "Send message"
+session_songs = "Toggle session songs"
+download = "Download"
+get_stems = "Get stems"
+create_video = "Create video"
+
+[timeouts_s]
+music = 420
+recon = 60
+
+# Lower-cased substrings matched only against app-owned status/dialog/main-region text,
+# never against the prompt typed by the user.
+[states]
+quota = ["you're out of credits", "out of credits", "run out of generation credits", "크레딧이 부족", "크레딧 부족"]
+capacity = ["at maximum capacity", "traffic is unusually high"]
+blocked = ["unusual activity", "unusual traffic", "automated queries", "not a robot", "비정상적인 활동", "비정상적인 트래픽"]
+blocked_urls = ["google.com/sorry/", "/recaptcha/"]
+refused = ["can't create that", "cannot create that", "violates policy", "safety guidelines", "생성할 수 없습니다", "만들 수 없습니다"]
+error = ["something went wrong", "please try again", "try again later", "오류가 발생", "다시 시도"]

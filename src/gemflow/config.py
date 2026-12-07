@@ -30,8 +30,8 @@ def _toml_key(k: str) -> str:
 
 def _default_order() -> dict[str, list[str]]:
     # Provider priority (first = tried first on every account). Vector art and video belong on Flow;
-    # music has no Flow surface, so Lyria (API) leads and the Gemini app's Lyria 3 is the free fallback.
-    return {"music": ["lyria", "gemini_web"], "image": ["flow", "gemini_web"], "video": ["flow", "gemini_web"]}
+    # music belongs on Flow Music first, with the Gemini app as the final subscription fallback.
+    return {"music": ["flow_music", "gemini_web"], "image": ["flow", "gemini_web"], "video": ["flow", "gemini_web"]}
 
 
 def _default_models() -> dict[str, str]:
@@ -52,7 +52,7 @@ class Settings:
     gflow_profiles: dict[str, str] = field(default_factory=dict)
     order: dict[str, list[str]] = field(default_factory=_default_order)
     metered: dict[str, str] = field(
-        default_factory=lambda: {"music": "lyria", "image": "aistudio", "video": "aistudio"}
+        default_factory=lambda: {"image": "aistudio", "video": "aistudio"}
     )
     models: dict[str, str] = field(default_factory=_default_models)
     output_dir: Path = field(default_factory=paths.default_output_dir)

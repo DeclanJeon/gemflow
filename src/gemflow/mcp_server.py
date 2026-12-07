@@ -19,7 +19,7 @@ APPROVAL_RULE = (
 server = MCPServer(
     name="gemflow",
     instructions=(
-        "Gemini 구독 한도(Gemini 웹·Google Flow)로 음악·이미지·영상을 생성한다. "
+        "Gemini 구독 한도(Flow Music·Gemini 웹·Google Flow)로 음악·이미지·영상을 생성한다. "
         "생성 도구는 최대 150초 기다린 뒤 status=running과 job_id를 돌려줄 수 있다; 그러면 gemflow_job으로 확인하라. "
         + APPROVAL_RULE
     ),
@@ -53,12 +53,14 @@ async def _submit(req: GenRequest, via: str | None, account: str | None) -> str:
     return _out(res)
 
 
-Via = Literal["gemini_web", "flow", "api"] | None
+Via = Literal["gemini_web", "flow", "flow_music", "api"] | None
 
 
-@server.tool(description="음악 생성 (Gemini 웹 구독 → 소진 시 승인 후 Lyria API). " + APPROVAL_RULE)
+@server.tool(description="음악 생성 (Flow Music 구독 → Gemini 웹, 이후 종료). " + APPROVAL_RULE)
 async def gemflow_music(prompt: str, clip: bool = False, image_refs: list[str] | None = None,
                         via: Via = None, account: str | None = None) -> str:
+    if via == "api":
+        return json.dumps({"status": "error", "detail": "음악 API fallback은 없음 — flow_music 또는 gemini_web을 사용"}, ensure_ascii=False)
     return await _submit(GenRequest(kind="music", prompt=prompt, clip=clip, refs=tuple(image_refs or ())),
                          via, account)
 

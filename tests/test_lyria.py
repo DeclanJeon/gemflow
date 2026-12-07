@@ -1,9 +1,9 @@
-"""Music routing: Lyria leads, the Gemini app (Lyria 3, free) is the fallback.
+"""Music routing: Flow Music leads, the Gemini app is the last subscription fallback.
 
 Vector art and video stay on Flow (`tests/test_router.py` covers the block/fallthrough rules);
 these tests pin the ordering contract the user asked for:
 
-    music : lyria -> gemini_web      (Lyria API first, Gemini app when it is unavailable)
+    music : flow_music -> gemini_web  (Flow Music first, Gemini app last; no metered fallback)
     image : flow -> gemini_web -> aistudio
     video : flow -> gemini_web -> aistudio
 """
@@ -33,11 +33,11 @@ def test_lyria_uses_clip_model_and_needs_a_key():
     assert "GEMINI_API_KEY" in (p.unsupported_reason(GenRequest(kind="music", prompt="p")) or "")
 
 
-def test_default_config_puts_flow_and_lyria_first():
+def test_default_config_puts_flow_and_flow_music_first():
     s = Settings()
     assert s.order["image"][0] == "flow" and s.order["video"][0] == "flow"
-    assert s.order["music"][0] == "lyria"
-    assert s.metered["music"] == "lyria"
+    assert s.order["music"] == ["flow_music", "gemini_web"]
+    assert "music" not in s.metered
 
 
 def test_music_falls_through_to_gemini_web_without_key(tmp_path):
@@ -47,12 +47,12 @@ def test_music_falls_through_to_gemini_web_without_key(tmp_path):
     assert provs["lyria"].calls == []
 
 
-def test_music_lyria_first_when_key_present(tmp_path):
+def test_lyria_is_not_in_the_default_music_chain_even_when_key_present(tmp_path):
     svc, provs = make(tmp_path)
     provs["lyria"].unsupported = None
     res = svc.submit(GenRequest(kind="music", prompt="p"), approver=lambda a: True)
-    assert res.status == "succeeded" and res.route == "lyria"
-    assert provs["gemini_web"].calls == []
+    assert res.status == "succeeded" and res.route == "gemini_web:alice"
+    assert provs["lyria"].calls == []
 
 
 def test_cli_routes_preview_lists_chain_without_generating(tmp_path, monkeypatch):
@@ -61,7 +61,7 @@ def test_cli_routes_preview_lists_chain_without_generating(tmp_path, monkeypatch
     res = CliRunner().invoke(cli.main, ["routes", "--json"])
     assert res.exit_code == 0, res.output
     data = json.loads(res.output)
-    assert [r["route"] for r in data["music"]] == ["lyria", "gemini_web:alice", "gemini_web:bob"]
+    assert [r["route"] for r in data["music"]] == ["flow_music:alice", "flow_music:bob", "gemini_web:alice", "gemini_web:bob", "lyria"]
     assert [r["route"] for r in data["image"]][:2] == ["flow:alice", "flow:bob"]
-    assert data["music"][0]["unavailable"]  # no key in fixtures -> shown as unavailable now
+    assert data["music"][0]["unavailable"]  # fixtures are not signed in to Flow Music
     assert provs["gemini_web"].calls == [] and provs["flow"].calls == []

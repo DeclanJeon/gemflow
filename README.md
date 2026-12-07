@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/assets/banner.png" alt="gemflow — Gemini 구독 한도를 먼저 쓰는 음악 · 이미지 · 영상 생성기" width="100%">
+  <img src="docs/assets/banner.png" alt="gemflow — Flow Music·Flow·Gemini 구독 한도를 먼저 쓰는 음악 · 이미지 · 영상 생성기" width="100%">
 </p>
 
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-222%20passed-3fb950?logo=pytest&logoColor=white">
+  <img alt="tests" src="https://img.shields.io/badge/tests-274%20passed-3fb950?logo=pytest&logoColor=white">
   <img alt="Gemini" src="https://img.shields.io/badge/Gemini-subscription--first-8E75B2?logo=googlegemini&logoColor=white">
   <img alt="Google Flow" src="https://img.shields.io/badge/Google%20Flow-via%20gflow-ff8a3d">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-stdio-7c5cff">
@@ -14,8 +14,8 @@
 </p>
 
 <p align="center">
-  <b>이미 내고 있는 Gemini 유료 구독의 생성 한도를 터미널과 에이전트에서 최대한 쓰고,<br>
-  한도가 떨어지면 <u>사용자가 승인한 경우에만</u> AI Studio API로 이어서 만듭니다.</b>
+  <b>이미 내고 있는 Flow Music·Google Flow·Gemini 구독의 생성 한도를 터미널과 에이전트에서 최대한 쓰고,<br>
+  이미지·영상 한도가 떨어지면 <u>사용자가 승인한 경우에만</u> AI Studio API로 이어서 만듭니다.</b>
 </p>
 
 <p align="center">
@@ -34,7 +34,7 @@
 
 | | |
 |---|---|
-| 🎵 **음악** | Gemini 웹에서 만들어 MP3로 저장합니다. 가사와 곡 설명도 함께 기록합니다. |
+| 🎵 **음악** | Flow Music에서 먼저 만들고, 크레딧이 없으면 Gemini 웹으로 내려갑니다. A/B 결과는 둘 다 저장합니다. |
 | 🖼️ **이미지** | Flow → Gemini 웹 순서로 시도합니다. 참조 이미지(`--ref`)와 비율, 장 수를 지정할 수 있습니다. |
 | 🎬 **영상** | Flow(Omni 1.2 Flash)와 Gemini 웹(Omni)을 씁니다. 시작 프레임(`--initial-frame`)도 지원합니다. |
 | 🛡️ **비용 승인 게이트** | 유료 API 호출은 **요청 1건당 승인 1건, 호출 1회**입니다. 비대화형이면 호출하지 않고 승인 요청만 냅니다. |
@@ -79,20 +79,20 @@
 ## 🔁 처리 순서
 
 **config.toml `order`가 우선순위의 정본입니다** (provider-major: 한 공급자를 모든 계정에서 시도한 뒤 다음 공급자로).
-기본값은 요구사항 그대로 **이미지·영상 = Flow, 음악 = Lyria, 안 되면 Gemini 웹**입니다.
+기본값은 **이미지·영상 = Google Flow, 음악 = Flow Music, 안 되면 Gemini 웹**입니다. 음악은 Gemini 웹까지 실패하면 종료하고 유료 API로 넘어가지 않습니다.
 
 ```mermaid
 flowchart LR
     R(["요청<br/>music · image · video"]) --> K{"종류"}
-    K -->|music| L["🎵 Lyria API<br/>lyria-3.5 / clip"]
-    L -->|"키 없음 · 한도 · 미지원"| M1["Gemini 웹<br/>Lyria 3 (무료)"]
+    K -->|music| FM["🎵 Flow Music<br/>계정 1 → 계정 2"]
+    FM -->|"크레딧 소진 · 미지원"| M1["Gemini 웹<br/>계정 1 → 계정 2"]
+    M1 -->|"한도 소진"| H[("보류 held<br/>종료 코드 21")]
     K -->|"image · video"| F1["🖼️🎬 Flow<br/>계정 1 → 계정 2"]
     F1 -->|"차단 · 한도"| G1["Gemini 웹<br/>계정 1 → 계정 2"]
     G1 -->|"한도 소진"| A{{"🛡️ 승인 게이트"}}
-    M1 -->|"한도 소진"| A
-    A -->|"승인 1건 = API 1회"| API["API<br/>Lyria · Nano Banana · Omni"]
-    A -->|"거절 · 비대화형"| H[("보류 held<br/>종료 코드 20/21")]
-    L -->|성공| S[("파일 + .json 사이드카<br/>사용량·비용 기록")]
+    A -->|"승인 1건 = API 1회"| API["API<br/>Nano Banana · Omni"]
+    A -->|"거절 · 비대화형"| H
+    FM -->|성공| S[("파일 + .json 사이드카<br/>사용량·비용 기록")]
     F1 -->|성공| S
     M1 -->|성공| S
     API -->|성공| S
@@ -100,12 +100,12 @@ flowchart LR
 
 | 종류 | 1순위 | 2순위 | 대체 (승인 필요, 과금) |
 |---|---|---|---|
-| 🎵 음악 | **Lyria API** (`lyria-3.5`, `--clip`이면 `lyria-3-clip-preview`) | Gemini 웹 = **Lyria 3**(구독 한도, 과금 없음) | Lyria 3.5 ($0.08/곡) |
+| 🎵 음악 | **Flow Music**(계정 1 → 계정 2) | Gemini 웹(구독 한도, 과금 없음) | 없음 — 실패 시 종료 |
 | 🖼️ 이미지 | **Flow**(계정 1 → 계정 2) | Gemini 웹 | Nano Banana 2.1, `--pro`면 Nano Banana Pro |
 | 🎬 영상 | **Flow**(계정 1 → 계정 2) | Gemini 웹 | Gemini Omni 1.2 Flash (720p 기준 약 $0.07/초) |
 
 - `gemflow routes` — 지금 설정에서 각 종류가 실제로 어떤 순서로 시도되는지, 어느 경로가 지금 불가한지(키 없음 등)를 **생성 없이** 보여줍니다.
-- 음악의 Lyria API는 키(`GEMINI_API_KEY`)가 없으면 즉시 건너뛰고 Gemini 웹으로 내려갑니다. 키가 있으면 과금 전에 승인 게이트가 먼저 뜹니다(거절하면 보류, 자동으로 Gemini 웹으로 새지 않음).
+- 음악은 Flow Music 크레딧이 소진되거나 요청을 지원하지 않으면 Gemini 웹으로 내려가고, Gemini 웹까지 실패하면 종료합니다. 음악의 유료 API fallback은 없습니다.
 - 다음 경로로 넘어가는 경우는 **한도 소진**, **미지원 요청**, **차단**, 그리고 **앞 순서의 과금 경로가 사용 불가**한 경우입니다.
 - Google이 **차단**(WAF·비정상 활동)하면 차단된 경로(예: `flow:main`)만 건너뜁니다. Flow의 봇 점수는 브라우저 프로필 단위이므로 같은 계정의 Gemini 웹은 계속 씁니다. 차단은 `gemflow unblock <계정>`으로만 풀립니다. 모든 구독 경로가 차단되면 API로 넘어가지 않고 종료 코드 10으로 끝납니다.
 - 그 밖의 문제(로그인 만료, 화면 변경, 콘텐츠 거절, 일시 오류)가 생기면 다른 경로로 넘어가지 않고 멈춥니다.
@@ -113,7 +113,7 @@ flowchart LR
 
 ## 🛡️ 비용 승인
 
-구독 한도가 떨어지면 유료 API로 이어서 만들 수 있지만, **승인 없이는 단 한 번도 호출하지 않습니다.**
+이미지·영상은 구독 한도가 떨어지면 유료 API로 이어서 만들 수 있지만, **승인 없이는 단 한 번도 호출하지 않습니다.** 음악에는 유료 API fallback이 없습니다.
 
 <p align="center"><img src="docs/assets/screens/04-approval.png" alt="needs_approval" width="80%"></p>
 
@@ -138,12 +138,16 @@ uv tool install git+https://github.com/DeclanJeon/gemflow
 # 2. 계정 등록 — 먼저 등록한 계정이 우선순위가 높습니다
 gemflow auth flow --account main      # Flow(gflow) 로그인: 브라우저 창에서 Google 계정으로 로그인
 gemflow auth import --account main    # 그 로그인 세션을 Gemini 웹 프로필로 복사
+gemflow auth import --account main --surface flow_music   # Flow Music 프로필 초기 복사
+gemflow auth login --account main --surface flow_music    # Flow Music OAuth/동의를 한 번 완료
+gemflow flowmusic recon --account main                   # UI 계약 학습 (생성·크레딧 없음)
 gemflow accounts list
 #    이미 gflow를 쓰고 있다면 위 첫 줄은 건너뛰고 import만 하면 됩니다.
 #    계정 이름과 gflow 프로필 이름이 다르면: gemflow auth import --account main --gflow-profile work
 
 # 3. 점검 (한도·비용을 쓰지 않음)
 gemflow doctor
+gemflow flowmusic doctor --account main
 
 # 4. 만들어 보기
 gemflow music "비 오는 밤의 로파이 피아노" --clip
@@ -154,7 +158,7 @@ gemflow updater install
 
 ### AI Studio API 키 (선택)
 
-키가 없으면 구독 한도가 떨어졌을 때 **보류(21)** 상태로 멈춥니다.
+키가 없으면 이미지·영상 구독 한도가 떨어졌을 때 **보류(21)** 상태로 멈춥니다. 음악은 키와 무관하게 API fallback이 없습니다.
 
 ```bash
 mkdir -p ~/.config/gemflow && echo 'GEMINI_API_KEY=...' > ~/.config/gemflow/.env && chmod 600 ~/.config/gemflow/.env
@@ -166,9 +170,9 @@ mkdir -p ~/.config/gemflow && echo 'GEMINI_API_KEY=...' > ~/.config/gemflow/.env
 gemflow music "비 오는 밤의 로파이 피아노" [--clip] [--json]
 gemflow image "노란 고무 오리" --aspect 1:1 -n 2 [--ref a.png] [--pro]
 gemflow video "파도치는 해변 드론샷" --aspect 16:9 --duration 8 [--initial-frame f.png] [--model veo-lite]
-#   공통 옵션: --via flow|lyria|gemini_web|api   --account NAME   --json
+#   공통 옵션: --via flow|flow_music|gemini_web|api   --account NAME   --json
 
-# Flow 크레딧 없이 조립: 클립 + Lyria 음악 + 내레이션 → MP4 (로컬 ffmpeg/PyAV)
+# Flow 크레딧 없이 조립: 클립 + 생성된 음악 + 내레이션 → MP4 (로컬 ffmpeg/PyAV)
 gemflow compose a.mp4 b.mp4 --music bgm.mp3 --out-file final.mp4
 gemflow compose clip.mp4 --music-prompt "잔잔한 피아노 BGM" --voiceover-text nar.txt
 gemflow compose clip.mp4 --music bgm.mp3 --music-volume 0.2 --no-duck
@@ -179,9 +183,13 @@ gemflow routes [--json]          # 지금 설정의 시도 순서·불가 사유
 #   --model: 모델 직접 지정 (Flow 별칭 veo-lite/veo-fast/omni-1.2-flash/nano2/nano-pro, 또는 API 모델 id)
 gemflow jobs | show <id> | retry <id> | quota | spend | usage [--days 7] | unblock <계정>
 gemflow accounts list | add NAME [--gflow-profile P] | remove NAME   # 계정 등록 관리 (순서 = 우선순위)
-gemflow auth import --account NAME       # 로그인된 gflow 프로필 복사 + 계정 등록
-gemflow auth login --account NAME        # 직접 로그인 (Chrome 창) + 계정 등록
-gemflow auth status [--account NAME]     # 로그인 상태·이메일·플랜 확인
+gemflow auth import --account NAME       # Gemini 웹: 로그인된 gflow 프로필 복사 + 계정 등록
+gemflow auth login --account NAME        # Gemini 웹: 직접 로그인 (Chrome 창) + 계정 등록
+gemflow auth import --account NAME --surface flow_music   # Flow Music용 프로필 초기 복사
+gemflow auth login --account NAME --surface flow_music    # Flow Music 직접 로그인
+gemflow flowmusic recon --account NAME   # Flow Music UI 계약 학습 (생성 없음)
+gemflow flowmusic doctor --account NAME  # Flow Music 프로필·계약 점검
+gemflow auth status [--account NAME]     # 로그인 상태 확인 (--surface flow_music 가능)
 gemflow doctor [--live]
 gemflow updater run|status|rollback|unblock <v>|install|uninstall
 ```
@@ -269,7 +277,7 @@ flowchart TD
 
 ```bash
 uv sync
-uv run pytest -q                              # 222 tests (실제 브라우저·유료 API는 쓰지 않음)
+uv run pytest -q                              # 274 tests (실제 브라우저·유료 API는 쓰지 않음)
 uv run python scripts/make_readme_assets.py   # 이 문서의 배너·스크린샷 다시 만들기
 ```
 
@@ -283,8 +291,9 @@ src/gemflow/
 ├── store.py         SQLite: jobs · approvals · spend · usage · quota · blocks
 ├── providers/
 │   ├── gemini_web/  Playwright(시스템 Chrome) · selectors.toml · 상태 판별
+│   ├── flow_music/  Flow Music UI 자동화 · recon 계약 · 상태 판별
 │   ├── flow.py      gflow --json 계약 · 오류 분류
-│   └── aistudio.py  Lyria · Nano Banana · Omni (google-genai)
+│   └── aistudio.py  Nano Banana · Omni (google-genai; 레거시 Lyria provider 포함)
 ├── updater.py       gflow 릴리스 확인 · 설치 · 점검 · 되돌리기
 ├── gate.py          작업(공유)과 업데이트(독점) 사이의 파일 잠금
 ├── service.py       CLI와 MCP가 함께 쓰는 파사드

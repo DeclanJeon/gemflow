@@ -58,8 +58,8 @@ def _run(req: GenRequest, via, account, as_json) -> None:
 
 
 _common = [
-    click.option("--via", type=click.Choice(["flow", "lyria", "gemini_web", "api"]), default=None,
-                 help="경로 고정: flow(이미지·영상) | lyria(음악 API) | gemini_web | api (api여도 승인은 받음)"),
+    click.option("--via", type=click.Choice(["flow", "flow_music", "gemini_web", "api"]), default=None,
+                 help="경로 고정: flow(이미지·영상) | flow_music(음악) | gemini_web | api (api여도 승인은 받음)"),
     click.option("--account", default=None, help="이 계정만 사용 (gemflow accounts list 참고)"),
     click.option("--json", "as_json", is_flag=True, help="JSON 출력, 승인 질문 없음"),
 ]
@@ -74,19 +74,21 @@ def common(f):
 @click.group()
 @click.version_option(package_name="gemflow")
 def main() -> None:
-    """Gemini 구독 한도로 음악·이미지·영상을 만들고, 소진 시 승인 후 AI Studio API로 대체."""
+    """Flow Music·Google Flow·Gemini 구독으로 음악·이미지·영상을 만들고, 이미지·영상만 소진 시 승인 후 API로 대체."""
 
 
 @main.command()
 @click.argument("prompt")
-@click.option("--clip", is_flag=True, help="30초 클립 (API: lyria-3-clip-preview)")
+@click.option("--clip", is_flag=True, help="짧은 곡/클립 길이로 요청 (정확한 길이 보장 아님)")
 @click.option("--image", "refs", multiple=True, type=click.Path(exists=True, dir_okay=False))
-@click.option("--model", default=None, help="모델 직접 지정 (예: lyria-3-clip-preview)")
+@click.option("--model", default=None, help="모델 직접 지정 (Flow Music은 미지원, Gemini/API 계약용)")
 @common
 def music(prompt, clip, refs, model, via, account, as_json):
     """음악 생성."""
     if via == "flow":
-        raise click.UsageError("Flow는 음악을 만들지 않음")
+        raise click.UsageError("Google Flow는 음악을 만들지 않음 — 음악은 flow_music 사용")
+    if via == "api":
+        raise click.UsageError("음악 API fallback은 없음 — flow_music 또는 gemini_web을 사용")
     _run(GenRequest(kind="music", prompt=prompt, clip=clip, refs=tuple(refs), model=model),
          via, account, as_json)
 
@@ -133,8 +135,8 @@ def video(prompt, frame, refs, aspect, duration, model, via, account, as_json):
 @click.argument("clips", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False))
 @click.option("--out-file", type=click.Path(dir_okay=False), default=None, help="출력 MP4 (기본: 출력폴더/compose)")
 @click.option("--music", type=click.Path(exists=True, dir_okay=False), default=None, help="완성된 음악 파일")
-@click.option("--music-prompt", default=None, help="음악을 생성해 넣음 (구독 Lyria 우선, 소진 시 승인 후 API)")
-@click.option("--music-clip", is_flag=True, help="음악을 30초 클립으로 요청 (API: lyria-3-clip-preview)")
+@click.option("--music-prompt", default=None, help="음악을 생성해 넣음 (Flow Music → Gemini 웹)")
+@click.option("--music-clip", is_flag=True, help="음악을 짧은 곡/클립 길이로 요청")
 @click.option("--voiceover", type=click.Path(exists=True, dir_okay=False), default=None, help="완성된 내레이션 파일")
 @click.option("--voiceover-text", type=click.Path(exists=True, dir_okay=False), default=None,
               help="내레이션 텍스트 파일 (gflow audio narrate로 합성)")
@@ -146,7 +148,7 @@ def video(prompt, frame, refs, aspect, duration, model, via, account, as_json):
 @common
 def compose(clips, out_file, music, music_prompt, music_clip, voiceover, voiceover_text, voice, music_volume,
             voiceover_volume, clip_volume, no_duck, as_json, via, account):
-    """Flow 클립 + Lyria 음악 + 내레이션을 하나의 영상으로 합친다 (Flow 크레딧 0)."""
+    """Flow 클립 + 생성된 음악 + 내레이션을 하나의 영상으로 합친다 (Flow 크레딧 0)."""
     from gemflow import compose as C
 
     settings = _service().settings
@@ -158,7 +160,9 @@ def compose(clips, out_file, music, music_prompt, music_clip, voiceover, voiceov
             raise click.UsageError("--voiceover 와 --voiceover-text 중 하나만")
         if music_prompt:
             if via == "flow":
-                raise click.UsageError("Flow는 음악을 만들지 않음")
+                raise click.UsageError("Google Flow는 음악을 만들지 않음 — 음악은 flow_music 사용")
+            if via == "api":
+                raise click.UsageError("음악 API fallback은 없음 — flow_music 또는 gemini_web을 사용")
             music = str(C.generate_music(settings, music_prompt, clip=music_clip, via=via, account=account))
         vo = voiceover
         if voiceover_text:
@@ -349,16 +353,19 @@ def accounts_remove(name):
 @auth.command("import")
 @click.option("--account", required=True)
 @click.option("--gflow-profile", default=None, help="기본: 같은 이름의 gflow 프로필")
+@click.option("--surface", type=click.Choice(["gemini_web", "flow_music"]), default="gemini_web")
 @click.option("--force", is_flag=True)
-def auth_import(account, gflow_profile, force):
+def auth_import(account, gflow_profile, force, surface):
     """로그인된 gflow 프로필을 Gemini 웹 프로필로 복사."""
     from gemflow.config import Settings
+    from gemflow.providers.flow_music import auth as fmauth
     from gemflow.providers.gemini_web import auth as wauth
 
     settings = Settings.load()
     try:
         src = gflow_profile or settings.gflow_profile(account)
-        click.echo(f"복사 완료: {wauth.import_from_gflow(account, src, force=force)}")
+        target_auth = fmauth if surface == "flow_music" else wauth
+        click.echo(f"복사 완료: {target_auth.import_from_gflow(account, src, force=force)}")
         settings.add_account(account, gflow_profile)
     except ValueError as e:
         raise click.UsageError(str(e)) from None
@@ -389,13 +396,15 @@ def auth_flow(account):
 
 @auth.command("login")
 @click.option("--account", required=True)
-def auth_login(account):
+@click.option("--surface", type=click.Choice(["gemini_web", "flow_music"]), default="gemini_web")
+def auth_login(account, surface):
     """Chrome 창을 열어 직접 로그인."""
+    from gemflow.providers.flow_music import auth as fmauth
     from gemflow.providers.gemini_web import auth as wauth
 
     from gemflow.config import Settings
 
-    ok = wauth.login(account)
+    ok = (fmauth if surface == "flow_music" else wauth).login(account)
     if ok:
         Settings.load().add_account(account)
     click.echo("로그인 확인됨, 계정 등록" if ok else "로그인 감지 실패")
@@ -404,16 +413,58 @@ def auth_login(account):
 
 @auth.command("status")
 @click.option("--account", default=None)
-def auth_status(account):
+@click.option("--surface", type=click.Choice(["gemini_web", "flow_music"]), default="gemini_web")
+def auth_status(account, surface):
     """로그인 상태·이메일·플랜 (Chrome 창이 잠깐 열림)."""
     from gemflow.config import Settings
+    from gemflow.providers.flow_music import auth as fmauth
     from gemflow.providers.gemini_web import auth as wauth
 
     names = [account] if account else Settings.load().accounts
     if not names:
         click.echo("계정이 없습니다. `gemflow auth import --account NAME`")
     for acct in names:
-        click.echo(json.dumps(wauth.status(acct), ensure_ascii=False))
+        click.echo(json.dumps((fmauth if surface == "flow_music" else wauth).status(acct), ensure_ascii=False))
+
+
+@main.group()
+def flowmusic():
+    """Flow Music 로그인·UI 계약 점검."""
+
+
+@flowmusic.command("recon")
+@click.option("--account", required=True)
+@click.option("--json", "as_json", is_flag=True)
+def flowmusic_recon(account, as_json):
+    """로그인된 Flow Music UI의 selector/build 계약을 학습 (생성·크레딧 사용 없음)."""
+    from gemflow.providers.flow_music.recon import recon_account
+
+    try:
+        c = recon_account(account)
+    except Exception as e:  # noqa: BLE001
+        click.echo(json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False) if as_json else str(e), err=True)
+        sys.exit(1)
+    out = {"build_id": c.get("build_id"), "locale": c.get("locale"), "viewport": c.get("viewport"),
+           "actions": sorted(c.get("actions", {})), "network_contract": sorted(c.get("network_contract", {}))}
+    click.echo(json.dumps(out, ensure_ascii=False, indent=2) if as_json else
+               f"Flow Music 계약 저장: build {c.get('build_id')}, actions {', '.join(out['actions'])}")
+
+
+@flowmusic.command("doctor")
+@click.option("--account", required=True)
+@click.option("--json", "as_json", is_flag=True)
+def flowmusic_doctor(account, as_json):
+    """Flow Music 프로필·계약 캐시가 있는지 점검 (브라우저/생성 없음)."""
+    from gemflow.providers.flow_music.browser import profile_dir
+    from gemflow.providers.flow_music.contract import default_contract_path
+
+    prof = (profile_dir(account) / "Default").exists()
+    contract = default_contract_path().is_file()
+    out = {"account": account, "profile": prof, "contract": contract,
+           "profile_path": str(profile_dir(account)), "contract_path": str(default_contract_path())}
+    click.echo(json.dumps(out, ensure_ascii=False, indent=2) if as_json else
+               f"profile={'yes' if prof else 'no'} contract={'yes' if contract else 'no'}")
+    sys.exit(0 if prof and contract else 1)
 
 
 @main.command()

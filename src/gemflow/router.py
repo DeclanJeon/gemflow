@@ -37,7 +37,7 @@ from gemflow.store import Store
 
 
 def via_default(via: str | None) -> bool:
-    return via in (None, "gemini_web", "flow")
+    return via in (None, "gemini_web", "flow", "flow_music")
 
 
 def update_hint(store: Store) -> str | None:
@@ -79,7 +79,7 @@ class Router:
         """Routes in **provider priority** order, as written in config.toml.
 
         ``order`` is the authority: the first provider listed is tried first on every account before the
-        next provider gets a turn. That is what "이미지·영상은 Flow, 음악은 Lyria, 안 되면 Gemini 웹" means
+        next provider gets a turn. That is what "이미지·영상은 Flow, 음악은 Flow Music, 안 되면 Gemini 웹" means
         operationally. A metered provider (Lyria API) may appear in ``order``; it carries no account and
         the router still gates it behind approval. ``metered`` is the last-resort API for kinds that do
         not name one themselves.
@@ -98,8 +98,8 @@ class Router:
                     routes.append(Route(name))
                 else:
                     routes.extend(Route(name, acct) for acct in accounts)
-        fallback = self.settings.metered.get(req.kind, API)
-        if via in (None, "api") and fallback not in order and fallback in self.providers:
+        fallback = self.settings.metered.get(req.kind)
+        if fallback and via in (None, "api") and fallback not in order and fallback in self.providers:
             routes.append(Route(fallback))
         return routes
 

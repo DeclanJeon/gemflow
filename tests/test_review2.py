@@ -26,6 +26,7 @@ from tests.test_service import make
 def env(tmp_path):
     clock = Clock()
     s = S(output_dir=tmp_path / "out")
+    s.metered["music"] = "lyria"  # explicit legacy config: these tests exercise the metered approval gate
     store = Store(tmp_path / "db", clock=clock)
     provs = {"gemini_web": FakeProvider("gemini_web"), "flow": FakeProvider("flow"),
              "aistudio": FakeProvider("aistudio", billing="metered"),

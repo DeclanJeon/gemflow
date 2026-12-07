@@ -45,6 +45,8 @@ class GeminiWebProvider:
         self.headless = headless
 
     def unsupported_reason(self, req: GenRequest) -> str | None:
+        if req.kind == "music" and req.model:
+            return "Gemini 웹은 음악 모델 직접 선택을 지원하지 않음"
         if req.kind == "video" and req.duration is not None and str(req.duration) not in config()["video_ui"]["durations"]:
             return f"Gemini 웹 영상 길이는 {', '.join(config()['video_ui']['durations'])}초만 선택 가능"
         return None

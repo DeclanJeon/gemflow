@@ -23,8 +23,10 @@ class Clock:
 def env(tmp_path):
     clock = Clock()
     s = S(output_dir=tmp_path / "out")
+    s.metered["music"] = "lyria"  # explicit legacy config: approval tests still exercise the metered gate
     store = Store(tmp_path / "db", clock=clock)
     provs = {"gemini_web": FakeProvider("gemini_web"), "flow": FakeProvider("flow"),
+             "flow_music": FakeProvider("flow_music", unsupported="Flow Music 로그인 필요"),
              "aistudio": FakeProvider("aistudio", billing="metered"),
              "lyria": FakeProvider("lyria", billing="metered", unsupported="GEMINI_API_KEY 없음")}  # no key = falls through to the Gemini app
     return Router(s, store, provs), store, provs, clock
@@ -38,13 +40,13 @@ def test_plan_provider_major_order(env):
     """config.toml `order` is the authority: Flow/Lyria first on every account before the next provider."""
     r, *_ = env
     music = [x.key for x in r.plan(GenRequest(kind="music", prompt="p"), None, None)]
-    assert music == ["lyria", "gemini_web:alice", "gemini_web:bob"]
+    assert music == ["flow_music:alice", "flow_music:bob", "gemini_web:alice", "gemini_web:bob", "lyria"]
     image = [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), None, None)]
     assert image == ["flow:alice", "flow:bob", "gemini_web:alice", "gemini_web:bob", "aistudio"]
     assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "gemini_web", "bob")] == [
         "gemini_web:bob"]
     assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "api", None)] == ["aistudio"]
-    assert [x.key for x in r.plan(GenRequest(kind="music", prompt="p"), "lyria", None)] == ["lyria"]
+    assert [x.key for x in r.plan(GenRequest(kind="music", prompt="p"), "flow_music", None)] == ["flow_music:alice", "flow_music:bob"]
 
 
 def test_success_saves_artifacts(env):

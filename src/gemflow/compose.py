@@ -1,15 +1,14 @@
-"""Compose: join finished clips with Lyria music and narration.
+"""Compose: join finished clips with generated music and narration.
 
 The routing story this module completes:
 
 - images / video  -> Flow (``gflow image|video``), free or credit-metered, never billed per call
-- music           -> Lyria through the subscription surface (Gemini app) first; the Gemini API
-                     ``lyria-3.5`` / ``lyria-3-clip-preview`` only as the approved metered fallback
+- music           -> Flow Music first, then the Gemini web subscription surface; no metered music fallback
 - narration       -> local TTS via ``gflow audio narrate`` (no Flow credits)
 - the join        -> ``gflow video assemble``, which never contacts Flow at all
 
 So a finished video can be built without spending Flow credits on the edit step, and the only
-possible charge is a Lyria API fallback the user approves explicitly.
+possible charge is limited to image/video API fallbacks the user approves explicitly.
 """
 
 from __future__ import annotations
@@ -93,7 +92,7 @@ def _run(argv: list[str], runner: Runner | None, timeout: float) -> tuple[int, s
 
 def generate_music(settings: Settings, prompt: str, clip: bool = False, via: str | None = None,
                    account: str | None = None, provider: Callable[[], object] | None = None) -> Path:
-    """Generate music through the normal router (subscription first, approved API fallback)."""
+    """Generate music through the normal router (Flow Music first, Gemini web last)."""
     if provider is None:
         from gemflow.service import Service
 

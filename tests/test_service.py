@@ -17,8 +17,10 @@ from tests.fakes import FakeProvider
 
 def make(tmp_path, gemini=None):
     s = S(output_dir=tmp_path / "out")
+    s.metered["music"] = "lyria"  # explicit legacy config: approval tests still exercise the metered gate
     store = Store(tmp_path / "db")
     provs = {"gemini_web": gemini or FakeProvider("gemini_web"), "flow": FakeProvider("flow"),
+             "flow_music": FakeProvider("flow_music", unsupported="Flow Music 로그인 필요"),
              "aistudio": FakeProvider("aistudio", billing="metered"),
              "lyria": FakeProvider("lyria", billing="metered", unsupported="GEMINI_API_KEY 없음")}  # no key = falls through to the Gemini app
     return Service(s, store, Router(s, store, provs)), provs
