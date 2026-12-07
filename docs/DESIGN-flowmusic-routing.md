@@ -196,7 +196,8 @@ landing/session entry
   -> generation progress
   -> session songs panel
   -> song card/variant
-  -> download button/dialog
+  -> per-song More options menu
+  -> Download submenu
   -> format 선택(mp3 기본)
 ```
 
@@ -263,8 +264,8 @@ hybrid를 대비해 recon은 네트워크 트래픽의 **스키마만** 기록�
 6. composer input에 prompt 입력
 7. submit
 8. streaming/progress 완료 대기
-9. session songs/카드에서 생성된 clip 식별
-10. download dialog에서 mp3 다운로드
+9. session songs/카드에서 생성된 clip의 `More options for <title>` 식별
+10. `Download` submenu에서 mp3 선택
 11. 파일 검증(확장자/크기/재생 가능 여부)
 12. sidecar metadata와 함께 artifact 저장
 ```
@@ -413,12 +414,12 @@ live 테스트:
 
 - 공개 landing recon으로 실제 baseline selector를 확인했다. composer는 `Chat message`, submit은 `Send message`다.
 - 공개 landing에도 composer가 보이므로 로그인 판정은 composer 존재가 아니라 `Log in`/`Sign up` CTA 부재로 해야 한다.
-- contract validation은 composer/submit만 사전 필수로 본다. download control은 생성 전에 없을 수 있어 baseline `Download`로 fallback한다.
+- contract validation은 composer/submit만 사전 필수로 본다. download control은 생성 전에 없을 수 있다.
+- 로그인된 live 세션에서 확인한 download 경로는 곡 카드의 `More options for <title>` → `Download` → `MP3`다. Radix submenu의 MP3 항목은 hit-test overlay 때문에 Playwright 일반 click이 막힐 수 있어, 정확히 찾은 menuitem에 한해 DOM click event로 발동한다.
 - `--clip`은 정확한 길이 보장이 아니라 짧은 곡 요청으로 처리하며 sidecar에 `clip_length_guaranteed=false`를 남긴다.
 
 남은 사항:
 
-- 로그인된 계정에서 `gemflow flowmusic recon --account ...`를 실행해 실제 세션 UI와 download control을 확정한다.
 - refs 업로드 지원 여부를 실제 UI 계약을 보고 결정한다.
 
 ### Phase 4 — hybrid fast path(선택 feature)

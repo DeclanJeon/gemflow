@@ -6,7 +6,6 @@ this build/locale/viewport and every required role+accessible-name control is pr
 
 from __future__ import annotations
 
-import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -46,6 +45,29 @@ def check_audio_download(filename: str) -> str | None:
     if ext in AUDIO_EXT:
         return None
     return f"음악 대신 다른 파일이 받아짐: {filename} (기대 확장자: {', '.join(sorted(AUDIO_EXT))})"
+
+
+def _more_option_labels(page) -> list[str]:
+    """Visible per-song overflow buttons, newest DOM order, as accessible names.
+
+    Flow Music does not expose a standalone Download button for a finished song. Each generated song card
+    has ``aria-label="More options for <title>"``; the menu then contains Download → MP3/WAV/M4A.
+    """
+    try:
+        labels = page.locator('button[aria-label*="More options for"]').evaluate_all(
+            "(els) => els.map(e => e.getAttribute('aria-label')).filter(Boolean)")
+    except Exception:  # noqa: BLE001 - navigation/frame timing just means no completed song yet
+        return []
+    return [str(label) for label in labels if label]
+
+
+def _new_option_labels(page, before: list[str]) -> list[str]:
+    seen_before = set(before)
+    labels: list[str] = []
+    for label in _more_option_labels(page):
+        if label not in seen_before and label not in labels:
+            labels.append(label)
+    return labels
 
 
 class FlowMusicProvider:
@@ -118,7 +140,6 @@ class FlowMusicProvider:
         if not _signed_in(page):
             return AuthRequired("Flow Music 로그인 필요 — `gemflow auth login --surface flow_music`")
         actions = dict(contract["actions"])
-        actions.setdefault("download", {"role": "button", "name": config()["ui"]["download"]})
         composer = page.get_by_role(actions["composer_input"]["role"], name=actions["composer_input"]["name"]).first
         submit = page.get_by_role(actions["submit"]["role"], name=actions["submit"]["name"]).first
         prompt = effective_prompt(req)
@@ -126,8 +147,7 @@ class FlowMusicProvider:
         time.sleep(browser.jitter(350))
         composer.fill(prompt)
         time.sleep(browser.jitter(700))
-        download_spec = actions["download"]
-        before_downloads = page.get_by_role(download_spec["role"], name=download_spec["name"]).count()
+        before_options = _more_option_labels(page)
         submit.click()
         browser.mark_submit(account)
         timeout_s = int(config()["timeouts_s"]["music"])
@@ -137,9 +157,9 @@ class FlowMusicProvider:
                 return AuthRequired("Flow Music 세션 만료")
             if st := self._app_state(page, prompt):
                 return st
-            buttons = page.get_by_role(download_spec["role"], name=download_spec["name"])
-            if buttons.count() > before_downloads:
-                files = self._download_variants(page, buttons, out_dir, start=before_downloads)
+            labels = _new_option_labels(page, before_options)
+            if labels:
+                files = self._download_variants(page, labels, out_dir)
                 if files:
                     return Success(files=files, meta={
                         "model": "flow-music",
@@ -150,7 +170,7 @@ class FlowMusicProvider:
                         "clip_length_requested": req.clip,
                         "clip_length_guaranteed": False,
                     })
-                return UiDrift("다운로드 버튼은 있으나 파일을 받지 못함")
+                return UiDrift("생성된 곡 메뉴는 있으나 파일을 받지 못함")
             time.sleep(3)
         return timeout_outcome(timeout_s)
 
@@ -169,19 +189,17 @@ class FlowMusicProvider:
                 txt = txt.replace(line.strip(), "")
         return classify(txt, page.url, _now())
 
-    def _download_variants(self, page, buttons, out_dir: Path, start: int = 0) -> list[Path]:
+    def _download_variants(self, page, labels: list[str], out_dir: Path) -> list[Path]:
         files: list[Path] = []
-        count = min(2, buttons.count() - start)  # Flow Music commonly generates an A/B pair; never pay for another generation
-        for i in range(count):
+        for i, label in enumerate(labels[:2]):  # at most one A/B pair; never pay for another generation
             with page.expect_download(timeout=180_000) as di:
-                buttons.nth(start + i).click()
+                page.get_by_role("button", name=label).first.click()
                 time.sleep(0.4)
-                try:
-                    mp3 = page.get_by_role("menuitem", name=re.compile(r"^MP3", re.I))
-                    if mp3.count() > 0:
-                        mp3.first.click()
-                except Exception:  # noqa: BLE001 - direct-download UIs have no menu
-                    pass
+                page.get_by_role("menuitem", name=config()["ui"].get("download", "Download")).first.click()
+                time.sleep(0.4)
+                mp3 = page.get_by_role("menuitem", name=config()["ui"].get("download_format", "MP3"))
+                if mp3.count() > 0:
+                    mp3.first.dispatch_event("click")
             d = di.value
             if bad := check_audio_download(d.suggested_filename):
                 raise RuntimeError(bad)

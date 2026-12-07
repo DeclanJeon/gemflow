@@ -6,6 +6,7 @@ composer_input = "Chat message"
 submit = "Send message"
 session_songs = "Toggle session songs"
 download = "Download"
+download_format = "MP3"
 get_stems = "Get stems"
 create_video = "Create video"
 
