@@ -33,6 +33,24 @@ CONTRACT: dict[tuple[str, str], list[str]] = {
     ("video", "t2v"): ["--model", "--aspect", "--duration", "--profile", "--max-credits", "--out-dir", "--json"],
     ("video", "i2v"): ["--model", "--initial-frame", "--aspect", "--duration", "--profile", "--max-credits",
                        "--out-dir", "--json"],
+    ("video", "r2v"): ["--ref", "--model", "--aspect", "--duration", "--profile", "--max-credits",
+                       "--out-dir", "--json"],
+}
+
+VIDEO_R2V_CAPS: dict[str, int] = {
+    "omni-1.2-flash": 7,
+    "omni_1_2_flash": 7,
+    "omni-1.2": 7,
+    "omni-flash": 7,
+    "omni_flash": 7,
+    "veo-lite": 3,
+    "veo_3_1_lite": 3,
+    "veo-fast": 3,
+    "veo_3_1_fast": 3,
+    "veo-lite-lp": 3,
+    "veo_3_1_lite_lower_priority": 3,
+    "veo-quality": 0,
+    "veo_3_1_quality": 0,
 }
 
 IMAGE_ASPECTS = {"9:16", "16:9", "1:1", "4:3", "3:4"}
@@ -139,8 +157,15 @@ class FlowProvider:
             if req.aspect and req.aspect not in IMAGE_ASPECTS:
                 return f"Flow 이미지 비율 미지원: {req.aspect}"
         if req.kind == "video":
-            if len(req.refs) > 1:
-                return "Flow 영상은 시작 프레임 1장만 지원"
+            if req.ref_mode == "r2v":
+                model_key = (req.model or self.settings.flow_video_model or "").strip().lower()
+                cap = VIDEO_R2V_CAPS.get(model_key, 7)
+                if cap == 0:
+                    return f"Flow {model_key} 모델은 r2v 다중 참조 미지원"
+                if not 1 <= len(req.refs) <= cap:
+                    return f"Flow r2v 참조 이미지는 1~{cap}장 ({model_key or 'default'})"
+            elif len(req.refs) > 1:
+                return "Flow 영상 i2v는 시작 프레임 1장만 지원 (다중 참조는 --ref / ref_mode=r2v 사용)"
             if req.aspect and req.aspect not in VIDEO_ASPECTS:
                 return f"Flow 영상 비율 미지원: {req.aspect}"
             if req.duration and not 3 <= req.duration <= 15:
@@ -163,7 +188,11 @@ class FlowProvider:
             if req.aspect:
                 argv += ["--aspect", req.aspect]
         else:
-            if req.refs:
+            if req.ref_mode == "r2v" and req.refs:
+                argv = [g, "video", "r2v", req.prompt]
+                for r in req.refs:
+                    argv += ["--ref", r]
+            elif req.refs:
                 argv = [g, "video", "i2v", "--initial-frame", req.refs[0], req.prompt]
             else:
                 argv = [g, "video", "t2v", req.prompt]

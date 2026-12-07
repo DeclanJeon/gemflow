@@ -71,11 +71,19 @@ async def gemflow_image(prompt: str, refs: list[str] | None = None, aspect: str 
 
 
 @server.tool(description="영상 생성 (Flow → Gemini 웹 → 승인 후 Omni API). " + APPROVAL_RULE)
-async def gemflow_video(prompt: str, initial_frame: str | None = None, aspect: str | None = None,
-                        duration: int | None = None, via: Via = None, account: str | None = None) -> str:
-    refs = (initial_frame,) if initial_frame else ()
-    return await _submit(GenRequest(kind="video", prompt=prompt, refs=refs, aspect=aspect, duration=duration),
-                         via, account)
+async def gemflow_video(prompt: str, initial_frame: str | None = None, refs: list[str] | None = None,
+                        aspect: str | None = None, duration: int | None = None,
+                        via: Via = None, account: str | None = None) -> str:
+    if initial_frame and refs:
+        return json.dumps({"status": "error", "detail": "initial_frame과 refs는 동시에 사용할 수 없음"}, ensure_ascii=False)
+    if refs:
+        req = GenRequest(kind="video", prompt=prompt, refs=tuple(refs), aspect=aspect, duration=duration, ref_mode="r2v")
+    elif initial_frame:
+        req = GenRequest(kind="video", prompt=prompt, refs=(initial_frame,), aspect=aspect, duration=duration,
+                         ref_mode="initial_frame")
+    else:
+        req = GenRequest(kind="video", prompt=prompt, refs=(), aspect=aspect, duration=duration)
+    return await _submit(req, via, account)
 
 
 @server.tool(description="사용자가 비용에 명시적으로 동의한 승인 1건을 실행한다 (API 1회 호출, 과금). "

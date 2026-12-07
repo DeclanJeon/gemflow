@@ -24,6 +24,7 @@ class GenRequest:
     clip: bool = False
     pro: bool = False
     model: str | None = None  # per-request model override (Flow alias like veo-lite, or an API model id)
+    ref_mode: Literal["initial_frame", "r2v"] | None = None
 
     def validate(self) -> None:
         if not self.prompt.strip():
@@ -32,6 +33,8 @@ class GenRequest:
             raise ValueError("count는 1~4")
         if self.duration is not None and not 3 <= self.duration <= 15:
             raise ValueError("duration은 3~15초")
+        if self.ref_mode == "r2v" and self.kind != "video":
+            raise ValueError("ref_mode=r2v는 video에서만 지원")
         allowed = {"image": {"9:16", "16:9", "1:1", "4:3", "3:4"}, "video": {"9:16", "16:9"}}
         if self.aspect and self.kind in allowed and self.aspect not in allowed[self.kind]:
             raise ValueError(f"{self.kind} 비율 미지원: {self.aspect} (가능: {', '.join(sorted(allowed[self.kind]))})")
@@ -48,6 +51,7 @@ class GenRequest:
         d = json.loads(s)
         d["refs"] = tuple(d.get("refs") or ())
         d.setdefault("model", None)
+        d.setdefault("ref_mode", None)
         return cls(**d)
 
     def digest(self) -> str:

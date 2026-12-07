@@ -108,15 +108,25 @@ def image(prompt, refs, aspect, count, pro, model, via, account, as_json):
 @main.command()
 @click.argument("prompt")
 @click.option("--initial-frame", "frame", type=click.Path(exists=True, dir_okay=False), default=None)
+@click.option("--ref", "refs", multiple=True, type=click.Path(exists=True, dir_okay=False),
+              help="참조 이미지 (r2v, 모델별 최대 3~7장; --initial-frame과 동시 사용 불가)")
 @click.option("--aspect", type=click.Choice(["9:16", "16:9"]), default=None)
 @click.option("--duration", type=click.IntRange(3, 15), default=None)
 @click.option("--model", default=None, help="모델 직접 지정 (Flow: veo-lite, veo-fast, omni-1.2-flash …)")
 @common
-def video(prompt, frame, aspect, duration, model, via, account, as_json):
+def video(prompt, frame, refs, aspect, duration, model, via, account, as_json):
     """영상 생성."""
-    refs = (frame,) if frame else ()
-    _run(GenRequest(kind="video", prompt=prompt, refs=refs, aspect=aspect, duration=duration, model=model),
-         via, account, as_json)
+    if frame and refs:
+        raise click.UsageError("--initial-frame 과 --ref 는 동시에 사용할 수 없음")
+    if refs:
+        req = GenRequest(kind="video", prompt=prompt, refs=tuple(refs), aspect=aspect, duration=duration,
+                         model=model, ref_mode="r2v")
+    elif frame:
+        req = GenRequest(kind="video", prompt=prompt, refs=(frame,), aspect=aspect, duration=duration,
+                         model=model, ref_mode="initial_frame")
+    else:
+        req = GenRequest(kind="video", prompt=prompt, refs=(), aspect=aspect, duration=duration, model=model)
+    _run(req, via, account, as_json)
 
 
 @main.command()

@@ -151,3 +151,38 @@ def test_request_model_survives_store_roundtrip():
     req = GenRequest(kind="video", prompt="p", model="veo-lite")
     assert GenRequest.from_json(req.to_json()).model == "veo-lite"
     assert GenRequest.from_json('{"kind": "video", "prompt": "p"}').model is None
+
+
+def test_video_r2v_argv_and_model_caps(tmp_path):
+    (tmp_path / "v1.mp4").write_bytes(b"mp4")
+    r = Runner(0, fx("ok_video.json", tmp_path))
+    p = FlowProvider(S(), runner=r)
+    req = GenRequest(
+        kind="video", prompt="4-shot comic", refs=("c1.png", "c2.png", "c3.png", "c4.png"),
+        aspect="9:16", duration=15, model="omni-1.2-flash", ref_mode="r2v",
+    )
+    out = p.generate(req, "alice", tmp_path)
+    assert isinstance(out, Success)
+    argv = r.calls[0][0]
+    assert argv[1:4] == ["video", "r2v", "4-shot comic"]
+    assert argv.count("--ref") == 4
+    assert argv[argv.index("--duration") + 1] == "15"
+
+    # veo-lite cap is 3 refs
+    veo_req = GenRequest(kind="video", prompt="x", refs=("a", "b", "c", "d"), model="veo-lite", ref_mode="r2v")
+    assert isinstance(p.generate(veo_req, "alice", tmp_path), Unsupported)
+
+    # veo-quality rejects r2v
+    qual_req = GenRequest(kind="video", prompt="x", refs=("a",), model="veo-quality", ref_mode="r2v")
+    assert isinstance(p.generate(qual_req, "alice", tmp_path), Unsupported)
+
+
+def test_cli_video_rejects_initial_frame_with_ref(tmp_path):
+    from click.testing import CliRunner
+    from gemflow.cli import main
+
+    f = tmp_path / "a.png"
+    f.write_bytes(b"png")
+    res = CliRunner().invoke(main, ["video", "hello", "--initial-frame", str(f), "--ref", str(f)])
+    assert res.exit_code != 0
+    assert "동시에 사용할 수 없음" in res.output
