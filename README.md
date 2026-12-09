@@ -4,12 +4,12 @@
 
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-274%20passed-3fb950?logo=pytest&logoColor=white">
+  <img alt="tests" src="https://img.shields.io/badge/tests-337%20passed-3fb950?logo=pytest&logoColor=white">
   <img alt="Gemini" src="https://img.shields.io/badge/Gemini-subscription--first-8E75B2?logo=googlegemini&logoColor=white">
   <img alt="Google Flow" src="https://img.shields.io/badge/Google%20Flow-via%20gflow-ff8a3d">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-stdio-7c5cff">
   <img alt="platform" src="https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black">
-  <img alt="status" src="https://img.shields.io/badge/status-v0.1-d946ef">
+  <img alt="status" src="https://img.shields.io/badge/status-v0.2-d946ef">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-3fb950">
 </p>
 
@@ -35,11 +35,13 @@
 | | |
 |---|---|
 | 🎵 **음악** | Flow Music에서 먼저 만들고, 크레딧이 없으면 Gemini 웹으로 내려갑니다. A/B 결과는 둘 다 저장합니다. |
-| 🖼️ **이미지** | Flow → Gemini 웹 순서로 시도합니다. 참조 이미지(`--ref`)와 비율, 장 수를 지정할 수 있습니다. |
-| 🎬 **영상** | Flow(Omni 1.2 Flash)와 Gemini 웹(Omni)을 씁니다. 시작 프레임(`--initial-frame`)도 지원합니다. |
+| 🖼️ **이미지** | **Flow 전용, 기본 모델 Nano Banana 3.** 투명 배경(`--transparent`, 알파 검사), 사고 수준, 참조 최대 14장, 저장 캐릭터(`@이름`), 2K/4K 업스케일(`gemflow upscale`)을 지원합니다. |
+| 🎬 **영상** | **Flow 전용**(Omni 1.2 Flash). 시작 프레임(`--initial-frame`)과 참조 이미지(r2v)도 지원합니다. |
+| 📚 **NotebookLM** | `gemflow make "이 소재로 흑백만화 만들어줘"` 한 문장으로 만화·팟캐스트·영상 개요·슬라이드·인포그래픽·보고서·퀴즈·플래시카드·마인드맵·데이터 표를 만듭니다(중단돼도 이어서 진행). |
+| 🌄 **패럴랙스 사이트** | `gemflow parallax`가 Flow의 투명 레이어(배경·중경·전경)로 스크롤 연동 2.5D 사이트를 만듭니다. API 키·비용 승인이 필요 없습니다. |
 | 🛡️ **비용 승인 게이트** | 유료 API 호출은 **요청 1건당 승인 1건, 호출 1회**입니다. 비대화형이면 호출하지 않고 승인 요청만 냅니다. |
 | 👥 **여러 계정, 우선순위 순서** | 등록한 계정의 구독 경로를 첫 계정부터 모두 쓴 뒤 다음 계정으로 넘어갑니다. 계정 이름은 코드에 박혀 있지 않습니다. |
-| 🔌 **CLI + MCP** | 사람은 `gemflow`로, 에이전트는 MCP 도구 9개로 씁니다. |
+| 🔌 **CLI + MCP** | 사람은 `gemflow`로, 에이전트는 MCP 도구로 씁니다(생성·승인·작업·NotebookLM·패럴랙스). |
 | 🔄 **gflow 자동 업데이트** | GitHub에 새 릴리스가 나오면 설치하고 점검합니다. 실패하면 이전 버전으로 되돌립니다. |
 | 📊 **사용량·비용 기록** | 구독 사용 건수, Flow 크레딧, API 달러를 모두 남깁니다. |
 
@@ -61,6 +63,35 @@
 
 <p align="center"><img src="docs/assets/screens/03-flow-video.png" alt="gemflow video" width="92%"></p>
 
+### 📚 NotebookLM 만들기
+
+<p align="center"><img src="docs/assets/samples/comic-bw.jpg" alt="gemflow make 흑백 만화" width="300"></p>
+
+```bash
+gemflow make "이 소재로 흑백만화를 세로로 한 페이지 만들어줘" --text "소재 본문"      # 만화 PDF (+ 흑백 PDF)
+gemflow make "팟캐스트를 토론 형식으로 만들어줘" --url https://example.com/article     # 오디오 개요 m4a
+gemflow make "슬라이드로 정리해줘" --file report.pdf                                  # 슬라이드 PDF
+```
+
+- 요청문의 키워드로 산출물 종류와 옵션(스타일·길이·방향·형식)을 정합니다. 종류를 직접 고르려면 `--kind`.
+- **흑백 만화**: NotebookLM은 흑백 지시(focus)를 무시하고 컬러로 그리는 것이 실측으로 확인되어, gemflow가 PDF를 로컬에서 회색조·고대비로 변환한 `*_bw.pdf`를 원본 컬러와 함께 저장합니다(`pdftoppm` 필요: `sudo apt install poppler-utils`). 먹선·스크린톤을 새로 그리는 것은 아닙니다.
+- 몇 분 걸리는 작업은 단계마다 상태를 저장합니다. `--no-wait`로 요청만 하고 `gemflow studio list` · `gemflow studio resume <job>`으로 이어서 진행합니다.
+- 준비: `uv tool install notebooklm-mcp-cli` → `nlm login`. Comic은 Google이 계정별로 순차 제공하는 기능이라 계정에 따라 안 보일 수 있습니다.
+
+### 🌄 패럴랙스 사이트
+
+<p align="center"><img src="docs/assets/samples/parallax-layers.jpg" alt="배경·중경·전경 투명 레이어를 합친 장면" width="560"></p>
+
+```bash
+gemflow parallax plan "제주 새벽 숲길" --scenes 5 --out spec.json   # 장면 스펙 초안 (문구·프롬프트를 고칠 것)
+gemflow parallax build spec.json --out ./site --dry-run            # 호출 계획만 확인
+gemflow parallax build spec.json --out ./site                      # 배경 → 투명 레이어 → WebP → index.html
+```
+
+- Google의 `nano-banana-parallax` 워크플로를 Flow 전용으로 구현했습니다. 장면마다 배경판(16:9)을 만든 뒤, 그 판을 참조해 중경·전경을 **투명 PNG**로 만들고 알파를 검사합니다(투명 25% 미만이면 재시도).
+- 사이트는 정적 `index.html` + `assets/*.webp`입니다. 스크롤에 따라 층마다 속도가 달라지고, 표지 제목은 배경과 전경 사이에 끼워 깊이를 줍니다. `prefers-reduced-motion`이면 움직이지 않습니다.
+- 제출 사이에 간격을 두므로 장면이 많으면 오래 걸립니다. Flow가 거절하면 기다렸다가 같은 명령을 다시 실행하면 만든 레이어는 건너뛰고 이어갑니다.
+
 ### 만들어진 결과물
 
 위 명령들로 실제로 받은 파일입니다.
@@ -79,7 +110,7 @@
 ## 🔁 처리 순서
 
 **config.toml `order`가 우선순위의 정본입니다** (provider-major: 한 공급자를 모든 계정에서 시도한 뒤 다음 공급자로).
-기본값은 **이미지·영상 = Google Flow, 음악 = Flow Music, 안 되면 Gemini 웹**입니다. 음악은 Gemini 웹까지 실패하면 종료하고 유료 API로 넘어가지 않습니다.
+기본값은 **이미지·영상 = Google Flow 전용, 음악 = Flow Music, 안 되면 Gemini 웹**입니다. 음악은 Gemini 웹까지 실패하면 종료하고 유료 API로 넘어가지 않습니다.
 
 ```mermaid
 flowchart LR
@@ -275,7 +306,11 @@ flowchart TD
 실제로 돌려 보고 알게 된 것들입니다.
 
 ### Google Flow
-- **영상은 성공, 이미지는 거절**: 한 프로필로 Flow 영상(omni-1.2-flash, 4초, 1280×720, 12 크레딧)을 실제로 만들었습니다. 같은 시간대에 `image t2i`는 테스트한 두 계정 모두 Google이 `PUBLIC_ERROR_UNUSUAL_ACTIVITY`로 거절했습니다(과금 없음). 그래서 이미지는 Gemini 웹으로 넘어갑니다. 거절된 경로는 `gemflow unblock <계정>`으로 풀 수 있지만, 연속으로 시도하면 봇 점수만 올라갑니다.
+- **`PUBLIC_ERROR_UNUSUAL_ACTIVITY`는 일시적인 속도 제한입니다.** 같은 프로필로 이미지를 1~2분 간격으로 20번 넘게 성공한 직후 거절된 사례가 있었고(과금 없음), 곧 다시 통과합니다. 예전 버전은 이 거절을 계정 차단으로 저장해서 gflow는 되는데 gemflow만 안 되는 것처럼 보였습니다. 0.2.0부터는 차단을 저장하지 않고, 그 작업만 실패시키며 대기를 안내합니다. 연속 제출을 줄이려고 Flow 제출 사이 간격(`flow_submit_gap_s`)을 둡니다.
+- **Nano Banana 3는 프롬프트만으로 진짜 투명 배경(RGBA PNG)을 만듭니다.** 2048² 결과에서 투명 영역 60~96%를 실측했습니다. 이 값으로 `--transparent`와 패럴랙스의 알파 검사를 합니다.
+- **헤드리스에서 이미지 비율 선택이 실패할 때가 있습니다**(`ui-selector-drift`). 같은 명령을 headed로 돌리면 성공해서, 과금이 없었던 경우에 한해 headed로 1회 자동 재시도합니다(`flow_headed_retry`).
+- Flow 화면에는 비율 14종과 1K/2K 선택이 있지만 gflow 명령이 아직 5종 비율만 받고 해상도 옵션이 없어서, gemflow도 그만큼만 지원합니다.
+- Nano Banana Pro는 12월 22일 지원 중단 예정이라 `--pro`를 쓰면 경고를 표시합니다.
 - **영상 모델은 고정합니다.** `--model`을 넘기지 않으면 gflow가 계정의 Flow 화면에 마지막으로 선택된 모델을 쓰고, 그 모델이 지원하는 길이가 달라 실패할 수 있습니다. 기본값은 `omni-1.2-flash`(3~15초)이고 `config.toml`의 `flow_video_model`로 바꿀 수 있습니다.
 
 ### Gemini 웹
@@ -293,7 +328,7 @@ flowchart TD
 
 ```bash
 uv sync
-uv run pytest -q                              # 274 tests (실제 브라우저·유료 API는 쓰지 않음)
+uv run pytest -q                              # 337 tests (실제 브라우저·유료 API는 쓰지 않음)
 uv run python scripts/make_readme_assets.py   # 이 문서의 배너·스크린샷 다시 만들기
 ```
 
@@ -303,8 +338,11 @@ uv run python scripts/make_readme_assets.py   # 이 문서의 배너·스크린�
 
 ```text
 src/gemflow/
-├── router.py        계정 우선 경로 · 한도/차단 기억 · 승인 게이트
-├── store.py         SQLite: jobs · approvals · spend · usage · quota · blocks
+├── router.py        provider 우선 경로 · 한도 기억 · 승인 게이트 · 거절 시 대기 안내(차단 저장 없음)
+├── store.py         SQLite: jobs · approvals · spend · usage · quota
+├── notebook.py      NotebookLM(nlm) 파이프라인: 의도 판정 · 단계 저장/재개 · 흑백 PDF 변환
+├── parallax.py      Flow 투명 레이어 → WebP → 스크롤 패럴랙스 사이트
+├── alpha.py         투명 PNG 알파 검사
 ├── providers/
 │   ├── gemini_web/  Playwright(시스템 Chrome) · selectors.toml · 상태 판별
 │   ├── flow_music/  Flow Music UI 자동화 · recon 계약 · 상태 판별
