@@ -99,7 +99,7 @@ def music(prompt, clip, refs, model, via, account, as_json):
 @click.option("--aspect", default=None)
 @click.option("-n", "--count", default=1, type=click.IntRange(1, 4))
 @click.option("--pro", is_flag=True, help="Nano Banana Pro")
-@click.option("--model", default=None, help="모델 직접 지정 (Flow: nano2, nano-pro …)")
+@click.option("--model", default=None, help="모델 직접 지정 (Flow: nano2/nano-pro …; 기본은 지원되는 최신 Nano Banana)")
 @common
 def image(prompt, refs, aspect, count, pro, model, via, account, as_json):
     """이미지 생성."""

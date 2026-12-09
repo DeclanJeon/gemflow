@@ -101,7 +101,7 @@ flowchart LR
 | 종류 | 1순위 | 2순위 | 대체 (승인 필요, 과금) |
 |---|---|---|---|
 | 🎵 음악 | **Flow Music**(계정 1 → 계정 2) | Gemini 웹(구독 한도, 과금 없음) | 없음 — 실패 시 종료 |
-| 🖼️ 이미지 | **Flow**(계정 1 → 계정 2) | Gemini 웹 | Nano Banana 2.1, `--pro`면 Nano Banana Pro |
+| 🖼️ 이미지 | **Flow**(계정 1 → 계정 2) | Gemini 웹 | Nano Banana 3, `--pro`면 Nano Banana Pro |
 | 🎬 영상 | **Flow**(계정 1 → 계정 2) | Gemini 웹 | Gemini Omni 1.2 Flash (720p 기준 약 $0.07/초) |
 
 - `gemflow routes` — 지금 설정에서 각 종류가 실제로 어떤 순서로 시도되는지, 어느 경로가 지금 불가한지(키 없음 등)를 **생성 없이** 보여줍니다.
@@ -181,6 +181,7 @@ gemflow compose clip.mp4 --music bgm.mp3 --music-volume 0.2 --no-duck
 gemflow approve <approval_id>    # 승인 대기 중인 API 생성을 1회 실행
 gemflow routes [--json]          # 지금 설정의 시도 순서·불가 사유 (생성 없음)
 #   --model: 모델 직접 지정 (Flow 별칭 veo-lite/veo-fast/omni-1.2-flash/nano2/nano-pro, 또는 API 모델 id)
+#   이미지 기본값: Flow는 gflow가 지원하는 최신 numbered Nano Banana를 자동 선택하고, 아직 없으면 nano2(현재 Nano Banana 2.1)를 사용
 gemflow jobs | show <id> | retry <id> | quota | spend | usage [--days 7] | unblock <계정>
 gemflow accounts list | add NAME [--gflow-profile P] | remove NAME   # 계정 등록 관리 (순서 = 우선순위)
 gemflow auth import --account NAME       # Gemini 웹: 로그인된 gflow 프로필 복사 + 계정 등록

@@ -38,7 +38,7 @@ def _default_models() -> dict[str, str]:
     return {
         "music": "lyria-3.5",
         "music_clip": "lyria-3-clip-preview",
-        "image": "gemini-nano-banana-2.1",
+        "image": "gemini-nano-banana-3",
         "image_pro": "gemini-3-pro-image",
         "video": "gemini-omni-1.2-flash",
     }
@@ -60,7 +60,7 @@ class Settings:
     mcp_wait_s: int = 150
     gate_wait_s: float = 900.0
     flow_max_credits: int = 100
-    flow_image_model: str = "nano2"
+    flow_image_model: str = "latest"
     # Gemini web model mode used for generation ("" = leave whatever the account has). The mode is saved on the
     # account, and e.g. "심층 분석 (Neon)" cannot call the music/video tools, so we pin one and restore the old one.
     gemini_web_mode: str = "자동 모드"

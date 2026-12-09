@@ -18,6 +18,8 @@ DEFAULTS: dict[str, dict] = {
     "lyria-3-clip-preview": {"low": 0.04, "high": 0.04, "per": "request"},
     "gemini-nano-banana-2.1": {"low": 0.0336, "high": 0.113, "per": "count",
                                "tokens": {"in": 1.5, "text": 7.5, "image": 30.0}},
+    "gemini-nano-banana-3": {"low": 0.0336, "high": 0.113, "per": "count",
+                             "tokens": {"in": 1.5, "text": 7.5, "image": 30.0}},
     "gemini-3.1-flash-image": {"low": 0.067, "high": 0.151, "per": "count",
                                "tokens": {"in": 0.5, "text": 3.0, "image": 60.0}},
     "gemini-3-pro-image": {"low": 0.134, "high": 0.24, "per": "count",

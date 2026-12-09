@@ -17,6 +17,11 @@ def test_estimate_image_count():
     assert round(e.usd_low, 3) == 0.268 and round(e.usd_high, 2) == 0.48
 
 
+def test_estimate_nano_banana_3():
+    e = pricing.estimate("gemini-nano-banana-3", GenRequest(kind="image", prompt="x"))
+    assert e.usd_low == 0.0336 and e.usd_high == 0.113
+
+
 def test_user_override(gemflow_home):
     (gemflow_home / "config").mkdir(parents=True)
     (gemflow_home / "config" / "pricing.toml").write_text('["lyria-3.5"]\nlow = 0.1\nhigh = 0.1\n')

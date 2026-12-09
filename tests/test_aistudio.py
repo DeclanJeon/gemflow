@@ -66,6 +66,12 @@ def test_image_refs_become_parts(tmp_path):
     assert parts[1]["type"] == "image" and parts[1]["mime_type"] == "image/png"
 
 
+def test_default_image_api_model_is_nano_banana_3(tmp_path):
+    c = FakeClient(SimpleNamespace(output_image=blob(b"img", "image/png"), output_text=None, usage=None))
+    prov(c).generate(GenRequest(kind="image", prompt="x"), None, tmp_path)
+    assert c.calls[0]["model"] == "gemini-nano-banana-3"
+
+
 def _api_error(code, status, msg="m"):
     from google.genai import errors
     return errors.ClientError(code, {"error": {"code": code, "status": status, "message": msg}})

@@ -15,7 +15,7 @@ from pathlib import Path
 from gemflow import gflow_bin, paths
 from gemflow.config import Settings
 from gemflow.gate import GateBusy, update_window
-from gemflow.providers.flow import CONTRACT, Runner, gflow_env, subprocess_runner
+from gemflow.providers.flow import CONTRACT, Runner, gflow_env, resolve_flow_image_model, subprocess_runner
 from gemflow.store import Store
 
 GITHUB_LATEST = "https://api.github.com/repos/ffroliva/gflow-cli/releases/latest"
@@ -153,7 +153,8 @@ class Updater:
         code, out, _ = self._gflow("models", "--json")
         try:
             doc = json.loads(out)
-            for kind, wanted in (("image", self.settings.flow_image_model), ("video", self.settings.flow_video_model)):
+            for kind, wanted in (("image", resolve_flow_image_model(doc, self.settings.flow_image_model)),
+                                 ("video", self.settings.flow_video_model)):
                 models = doc[kind]["models"]
                 names = {a for m in models for a in m.get("aliases", [])} | {m.get("name") for m in models}
                 if wanted not in names:

@@ -73,8 +73,10 @@ kind=music : lyria(승인) → gemini_web:ACCT → …          # Lyria API → 
 
 `--model`은 요청 단위로 모델을 고정한다(job digest에 포함 → 같은 요청 중복 제거도 모델별).
 - Flow 별칭: `veo-lite`(= Veo 3.1 Lite) · `veo-fast` · `veo-quality` · `omni-1.2-flash` · `nano2` · `nano-pro` · `nano2-lite`
-- API 모델 id: `lyria-3.5` · `lyria-3-clip-preview` · `gemini-nano-banana-2.1` · `gemini-3-pro-image` · `gemini-omni-1.2-flash`
+- API 모델 id: `lyria-3.5` · `lyria-3-clip-preview` · `gemini-nano-banana-3` · `gemini-3-pro-image` · `gemini-omni-1.2-flash`
 - 실측(2026-12-06): `veo-lite` 8초 720p = **5 크레딧**, 24fps h264+aac, 워터마크 없음.
+
+Flow 이미지의 기본값 `flow_image_model="latest"`는 생성 직전 `gflow models --json`을 읽어 gflow가 실제로 지원하는 가장 높은 numbered non-Lite Nano Banana 별칭을 고른다. gflow가 아직 Nano Banana 3 이상을 노출하지 않으면 `nano2`를 사용한다(현재 Flow에서 Nano Banana 2.1을 가리킴). 고정값 또는 요청별 `--model`이 있으면 카탈로그를 조회하지 않는다.
 
 ## 6. 다음 단계 (아직 안 함)
 

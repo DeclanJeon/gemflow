@@ -182,6 +182,16 @@ def test_metered_transient_not_retried(env):
     assert rows[0]["status"] == "unknown"
 
 
+def test_image_flow_quota_falls_through_to_gemini_before_api(env):
+    r, store, provs, _ = env
+    provs["flow"].outcomes = {"alice": [QuotaExhausted()], "bob": [QuotaExhausted()]}
+    res = r.run(job(store, kind="image"))
+    assert res.status == "succeeded" and res.route == "gemini_web:alice"
+    assert provs["flow"].calls == [("alice", "p"), ("bob", "p")]
+    assert provs["gemini_web"].calls == [("alice", "p")]
+    assert provs["aistudio"].calls == []
+
+
 def test_via_without_metered_ends_held(env):
     r, store, provs, _ = env
     provs["flow"].outcomes = {"*": [QuotaExhausted(), QuotaExhausted()]}

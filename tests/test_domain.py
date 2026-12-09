@@ -32,6 +32,8 @@ def test_settings_defaults():
     s = Settings.load()
     assert s.order["music"] == ["flow_music", "gemini_web"]  # Flow Music first, Gemini app final fallback
     assert s.order["image"] == ["flow", "gemini_web"]
+    assert s.flow_image_model == "latest"
+    assert s.models["image"] == "gemini-nano-banana-3"
     assert s.accounts == []  # no accounts are baked in: users register their own
     assert s.approval_ttl_s == 900
     assert s.mcp_wait_s == 150

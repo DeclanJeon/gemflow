@@ -24,6 +24,8 @@ class Runner:
         self.code, self.stdout, self.calls = code, stdout, []
 
     def __call__(self, argv, env, timeout):
+        if argv[1:] == ["models", "--json"]:
+            return 0, _catalog([]), ""
         self.calls.append((argv, env))
         return self.code, self.stdout, ""
 
@@ -143,6 +145,59 @@ def test_model_override_reaches_gflow_argv(tmp_path):
     r = Runner(0, fx("ok_image.json", tmp_path))
     p = FlowProvider(S(), runner=r)
     p.generate(GenRequest(kind="image", prompt="cat", model="nano-pro"), "alice", tmp_path)
+    argv, _ = r.calls[0]
+    assert argv[argv.index("--model") + 1] == "nano-pro"
+
+
+def _catalog(image_models):
+    return json.dumps({"image": {"models": image_models}, "video": {"models": []}})
+
+
+class CatalogRunner:
+    def __init__(self, catalog, stdout):
+        self.catalog, self.stdout, self.calls = catalog, stdout, []
+
+    def __call__(self, argv, env, timeout):
+        self.calls.append((argv, env))
+        if argv[1:] == ["models", "--json"]:
+            return 0, self.catalog, ""
+        return 0, self.stdout, ""
+
+
+def test_latest_image_model_uses_nano_banana_3_when_gflow_supports_it(tmp_path):
+    (tmp_path / "m.png").write_bytes(b"png")
+    catalog = _catalog([
+        {"name": "NARWHAL", "label": "Nano Banana 2.1", "aliases": ["nano2"]},
+        {"name": "NB3", "label": "Nano Banana 3", "aliases": ["nano3"]},
+    ])
+    r = CatalogRunner(catalog, fx("ok_image.json", tmp_path))
+    p = FlowProvider(S(flow_image_model="latest"), runner=r)
+    p.generate(GenRequest(kind="image", prompt="cat"), "alice", tmp_path)
+    assert r.calls[0][0][1:] == ["models", "--json"]
+    argv, _ = r.calls[1]
+    assert argv[argv.index("--model") + 1] == "nano3"
+
+
+def test_latest_image_model_falls_back_to_nano_banana_2_1_until_gflow_supports_3(tmp_path):
+    (tmp_path / "m.png").write_bytes(b"png")
+    catalog = _catalog([
+        {"name": "NARWHAL", "label": "Nano Banana 2.1", "aliases": ["nano2"]},
+        {"name": "GEM_PIX_2", "label": "Nano Banana Pro", "aliases": ["nano-pro"]},
+        {"name": "HARBOR_SEAL", "label": "Nano Banana 2 Lite", "aliases": ["nano2-lite"]},
+    ])
+    r = CatalogRunner(catalog, fx("ok_image.json", tmp_path))
+    p = FlowProvider(S(flow_image_model="latest"), runner=r)
+    p.generate(GenRequest(kind="image", prompt="cat"), "alice", tmp_path)
+    argv, _ = r.calls[1]
+    assert argv[argv.index("--model") + 1] == "nano2"
+
+
+def test_pinned_flow_image_model_does_not_query_the_catalog(tmp_path):
+    (tmp_path / "m.png").write_bytes(b"png")
+    r = CatalogRunner(_catalog([]), fx("ok_image.json", tmp_path))
+    p = FlowProvider(S(flow_image_model="nano-pro"), runner=r)
+    p.generate(GenRequest(kind="image", prompt="cat"), "alice", tmp_path)
+    assert len(r.calls) == 1
     argv, _ = r.calls[0]
     assert argv[argv.index("--model") + 1] == "nano-pro"
 

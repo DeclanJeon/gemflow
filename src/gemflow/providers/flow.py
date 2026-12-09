@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -55,6 +56,57 @@ VIDEO_R2V_CAPS: dict[str, int] = {
 
 IMAGE_ASPECTS = {"9:16", "16:9", "1:1", "4:3", "3:4"}
 VIDEO_ASPECTS = {"9:16", "16:9"}
+
+FLOW_IMAGE_MODEL_LATEST = "latest"
+FLOW_IMAGE_MODEL_FALLBACK = "nano2"
+
+
+def _label_version(label: str) -> tuple[int, int] | None:
+    m = re.search(r"nano\s+banana\s+(\d+)(?:\.(\d+))?", label, re.I)
+    if not m:
+        return None
+    return int(m.group(1)), int(m.group(2) or 0)
+
+
+def _alias_version(alias: str) -> tuple[int, int] | None:
+    m = re.fullmatch(r"nano-?(\d+)(?:[.-](\d+))?", alias.strip().lower())
+    if not m:
+        return None
+    digits, minor = m.group(1), m.group(2)
+    if minor is not None:
+        return int(digits), int(minor)
+    if digits == "21":
+        return 2, 1
+    return int(digits), 0
+
+
+def select_latest_flow_image_model(catalog: dict | None) -> str | None:
+    if not isinstance(catalog, dict):
+        return None
+    models = ((catalog.get("image") or {}).get("models") or [])
+    best: tuple[tuple[int, int], str] | None = None
+    for model in models:
+        if not isinstance(model, dict):
+            continue
+        label = str(model.get("label") or "")
+        if "lite" in label.lower():
+            continue
+        version = _label_version(label)
+        aliases = [str(a) for a in (model.get("aliases") or []) if a]
+        if version is None:
+            version = next((v for a in aliases if (v := _alias_version(a)) is not None), None)
+        if version is None or not aliases:
+            continue
+        if best is None or version > best[0]:
+            best = version, aliases[0]
+    return best[1] if best else None
+
+
+def resolve_flow_image_model(catalog: dict | None, configured: str) -> str:
+    if configured != FLOW_IMAGE_MODEL_LATEST:
+        return configured
+    return select_latest_flow_image_model(catalog) or FLOW_IMAGE_MODEL_FALLBACK
+
 
 _BY_TYPE: dict[str, type] = {
     "rate-limit": QuotaExhausted,
@@ -147,6 +199,30 @@ class FlowProvider:
     def __init__(self, settings: Settings, runner: Runner = subprocess_runner) -> None:
         self.settings = settings
         self.runner = runner
+        self._models_catalog: dict | None = None
+        self._models_catalog_read = False
+
+    def models_catalog(self) -> dict | None:
+        if self._models_catalog_read:
+            return self._models_catalog
+        self._models_catalog_read = True
+        argv = [gflow_bin.resolve(self.settings), "models", "--json"]
+        code, stdout, _ = self.runner(argv, gflow_env(), 60)
+        if code != 0:
+            return None
+        try:
+            data = json.loads(stdout)
+        except (json.JSONDecodeError, TypeError):
+            return None
+        if isinstance(data, dict) and isinstance(data.get("image"), dict):
+            self._models_catalog = data
+        return self._models_catalog
+
+    def flow_image_model(self) -> str:
+        configured = self.settings.flow_image_model
+        if configured != FLOW_IMAGE_MODEL_LATEST:
+            return configured
+        return resolve_flow_image_model(self.models_catalog(), configured)
 
     def unsupported_reason(self, req: GenRequest) -> str | None:
         if req.kind == "music":
@@ -183,7 +259,7 @@ class FlowProvider:
             argv = [g, "image", sub, req.prompt]
             for r in req.refs:
                 argv += ["--ref", r]
-            argv += ["--model", "nano-pro" if req.pro else (req.model or self.settings.flow_image_model),
+            argv += ["--model", "nano-pro" if req.pro else (req.model or self.flow_image_model()),
                      "--count", str(req.count), "--out", str(out_dir)]
             if req.aspect:
                 argv += ["--aspect", req.aspect]
