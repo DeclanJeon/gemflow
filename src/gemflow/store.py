@@ -1,4 +1,4 @@
-"""SQLite state: jobs, attempts, approvals, spend, quota, account blocks, meta."""
+"""SQLite state: jobs, attempts, approvals, spend, quota, meta."""
 
 from __future__ import annotations
 
@@ -30,7 +30,6 @@ CREATE TABLE IF NOT EXISTS spend (
   id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT, approval_id TEXT, model TEXT,
   usd REAL, status TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS quota (route TEXT PRIMARY KEY, until TEXT, detail TEXT);
-CREATE TABLE IF NOT EXISTS blocks (account TEXT PRIMARY KEY, reason TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT, route TEXT, kind TEXT, billing TEXT,
   status TEXT, usd REAL, flow_credits REAL, at TEXT);
@@ -302,23 +301,6 @@ class Store:
             self._x("DELETE FROM quota WHERE route=?", (route,))
         else:
             self._x("DELETE FROM quota")
-
-    # ---- account blocks ---------------------------------------------------
-    def block_account(self, account: str, reason: str) -> None:
-        self._x("INSERT OR REPLACE INTO blocks(account,reason,at) VALUES(?,?,?)", (account, reason, self._now()))
-
-    def account_blocked(self, account: str) -> str | None:
-        r = self._x("SELECT reason FROM blocks WHERE account=?", (account,)).fetchone()
-        return r["reason"] if r else None
-
-    def unblock_account(self, account: str) -> None:
-        suffix = f":{account}"
-        # exact, case-sensitive match (LIKE would treat '_' and '%' as wildcards and ignore case)
-        self._x("DELETE FROM blocks WHERE account=? OR (length(account) > ? AND substr(account, -?) = ?)",
-                (account, len(suffix), len(suffix), suffix))
-
-    def block_rows(self) -> list[dict]:
-        return [dict(r) for r in self._x("SELECT * FROM blocks").fetchall()]
 
     # ---- meta -------------------------------------------------------------
     def meta_get(self, key: str) -> str | None:

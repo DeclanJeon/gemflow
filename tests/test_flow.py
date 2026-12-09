@@ -241,3 +241,64 @@ def test_cli_video_rejects_initial_frame_with_ref(tmp_path):
     res = CliRunner().invoke(main, ["video", "hello", "--initial-frame", str(f), "--ref", str(f)])
     assert res.exit_code != 0
     assert "동시에 사용할 수 없음" in res.output
+
+
+def test_image_extras_reach_gflow_argv(tmp_path):
+    (tmp_path / "m1.png").write_bytes(b"png")
+    r = Runner(0, fx("ok_image.json", tmp_path))
+    p = FlowProvider(S(flow_image_model="nano3"), runner=r)
+    req = GenRequest(kind="image", prompt="cat @Mia", thinking="high", project="proj-1", characters=("ent-1", "ent-2"))
+    out = p.generate(req, "alice", tmp_path)
+    assert isinstance(out, Success) and out.meta["media_ids"] == ["m1"]
+    argv, _ = r.calls[0]
+    assert argv[argv.index("--model") + 1] == "nano3"
+    assert argv[argv.index("--thinking-level") + 1] == "high" and argv[argv.index("--project") + 1] == "proj-1"
+    assert [argv[i + 1] for i, a in enumerate(argv) if a == "--reference-entity"] == ["ent-1", "ent-2"]
+
+
+def test_default_image_model_is_nano_banana_3():
+    assert Settings.load().flow_image_model == "nano3"
+
+
+def test_nano3_accepts_14_refs_but_not_15():
+    p = FlowProvider(S(flow_image_model="nano3"), runner=Runner(0, "{}"))
+    ok = GenRequest(kind="image", prompt="x", refs=tuple(f"r{i}.png" for i in range(14)))
+    too_many = GenRequest(kind="image", prompt="x", refs=tuple(f"r{i}.png" for i in range(15)))
+    assert p.unsupported_reason(ok) is None
+    assert "최대 14장" in p.unsupported_reason(too_many)
+    lite = GenRequest(kind="image", prompt="x", model="nano2-lite", refs=("a.png",) * 4)
+    assert "최대 3장" in p.unsupported_reason(lite)
+
+
+def test_image_extras_only_for_image_and_keep_old_digest():
+    with pytest.raises(ValueError):
+        GenRequest(kind="video", prompt="x", thinking="low").validate()
+    plain = GenRequest(kind="image", prompt="x")
+    assert "thinking" not in plain.to_json() and "characters" not in plain.to_json()
+    rich = GenRequest(kind="image", prompt="x", thinking="low", characters=("e",))
+    assert GenRequest.from_json(rich.to_json()) == rich and rich.digest() != plain.digest()
+
+
+def test_upscale_argv_and_result(tmp_path):
+    up = tmp_path / "up.png"
+    up.write_bytes(b"png")
+    r = Runner(0, json.dumps({"status": "ok", "local_path": str(up)}))
+    out = FlowProvider(S(), runner=r).upscale("d192a576-179f-4e5b-93b0-ac5b32f9116d", "4K", "alice", tmp_path / "o",
+                                              project="p1")
+    assert isinstance(out, Success) and out.files == [up] and out.meta["scale"] == "4k"
+    argv, _ = r.calls[0]
+    assert argv[1:4] == ["image", "upscale", "d192a576-179f-4e5b-93b0-ac5b32f9116d"]
+    assert argv[argv.index("--scale") + 1] == "4k" and argv[argv.index("--project") + 1] == "p1"
+    assert isinstance(FlowProvider(S(), runner=r).upscale("m", "8k", "alice", tmp_path), Unsupported)
+
+
+def test_cli_image_accepts_flow_media_uuid_ref_and_rejects_unknown(monkeypatch):
+    from click.testing import CliRunner
+    from gemflow import cli
+
+    seen = []
+    monkeypatch.setattr(cli, "_run", lambda req, via, account, as_json: seen.append(req))
+    uid = "d192a576-179f-4e5b-93b0-ac5b32f9116d"
+    assert CliRunner().invoke(cli.main, ["image", "x", "--ref", uid, "--thinking", "high", "--project", "p"]).exit_code == 0
+    assert seen[0].refs == (uid,) and seen[0].thinking == "high" and seen[0].project == "p"
+    assert CliRunner().invoke(cli.main, ["image", "x", "--ref", "nope.png"]).exit_code != 0

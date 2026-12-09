@@ -95,7 +95,7 @@ def test_i2_video_button_pattern(name, ok):
 def test_i3_updater_verifies_pinned_video_model(tmp_path):
     from tests.test_updater import FakeGflow, mk
 
-    models = {"image": {"models": [{"name": "NARWHAL", "aliases": ["nano2"]}]},
+    models = {"image": {"models": [{"name": "NARWHAL", "aliases": ["nano2"]}, {"name": "NB3", "aliases": ["nano3"]}]},
               "video": {"models": [{"name": "veo_3_1_lite", "aliases": ["veo-lite"]}]}}
 
     class NoOmni(FakeGflow):
@@ -114,6 +114,7 @@ def test_i3_updater_verifies_pinned_video_model(tmp_path):
 # I4 ---------------------------------------------------------------------------
 def test_i4_gemini_web_quota_is_per_kind(env):
     r, store, provs, _ = env
+    r.settings.order["video"] = ["gemini_web"]  # explicit legacy config: video on the Gemini app
     provs["gemini_web"].outcomes = {"alice": [QuotaExhausted()]}
     r.run(job(store, kind="video", via="gemini_web"))
     assert store.quota_blocked_until("gemini_web:alice:video")
@@ -133,6 +134,7 @@ def test_m1_job_heartbeat_survives_long_multi_route_run(env):
             clock.t += timedelta(hours=1, minutes=30)
             return QuotaExhausted() if len(seen) < 4 else super().generate(req, account, out_dir)
 
+    r.settings.order["image"] = ["flow", "gemini_web"]  # explicit legacy config: a long multi-route run
     provs["flow"], provs["gemini_web"] = Slow("flow"), Slow("gemini_web")
     res = r.run(job(store, kind="image"))
     assert seen == [0, 0, 0, 0] and res.status == "succeeded"
@@ -243,17 +245,6 @@ def test_m6_usage_backfill_is_not_duplicated_by_concurrent_opens(tmp_path):
 
 
 # M7 ---------------------------------------------------------------------------
-@pytest.mark.parametrize("arg", ["al_ce", "ALICE", "%", "lice"])
-def test_m7_unblock_does_not_use_wildcards_or_ignore_case(tmp_path, arg):
-    s = Store(tmp_path / "db")
-    s.block_account("flow:alice", "waf")
-    s.unblock_account(arg)
-    assert s.account_blocked("flow:alice") == "waf"
-    s.unblock_account("alice")
-    assert s.account_blocked("flow:alice") is None
-
-
-# M8 ---------------------------------------------------------------------------
 def test_m8_playwright_downloads_go_to_home_not_tmp(gemflow_home):
     from gemflow.providers.gemini_web import browser
 

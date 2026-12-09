@@ -58,19 +58,6 @@ def test_quota_until(tmp_path):
     assert s.quota_blocked_until("gemini_web:alice") is None
 
 
-def test_block_account_roundtrip(tmp_path):
-    s = mk(tmp_path)
-    s.block_account("alice", "waf")
-    assert s.account_blocked("alice") == "waf"
-    s.unblock_account("alice")
-    assert s.account_blocked("alice") is None
-    s.block_account("flow:alice", "waf")
-    s.block_account("gemini_web:alice", "x")
-    s.block_account("flow:bob", "y")
-    s.unblock_account("alice")  # clears every provider-scoped block of that account
-    assert [b["account"] for b in s.block_rows()] == ["flow:bob"]
-
-
 def test_spend_month_and_meta(tmp_path):
     s = mk(tmp_path)
     s.add_spend("j", "a", "lyria-3.5", 0.08, "estimated")

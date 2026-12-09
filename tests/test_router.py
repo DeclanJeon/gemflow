@@ -42,9 +42,9 @@ def test_plan_provider_major_order(env):
     music = [x.key for x in r.plan(GenRequest(kind="music", prompt="p"), None, None)]
     assert music == ["flow_music:alice", "flow_music:bob", "gemini_web:alice", "gemini_web:bob", "lyria"]
     image = [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), None, None)]
-    assert image == ["flow:alice", "flow:bob", "gemini_web:alice", "gemini_web:bob", "aistudio"]
-    assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "gemini_web", "bob")] == [
-        "gemini_web:bob"]
+    assert image == ["flow:alice", "flow:bob", "aistudio"]  # Flow only; the Gemini app never makes images
+    assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "gemini_web", "bob")] == []
+    assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "flow", "bob")] == ["flow:bob"]
     assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "api", None)] == ["aistudio"]
     assert [x.key for x in r.plan(GenRequest(kind="music", prompt="p"), "flow_music", None)] == ["flow_music:alice", "flow_music:bob"]
 
@@ -82,17 +82,17 @@ def test_auth_required_exit3(env):
     assert r.run(job(store)).exit_code == 3
 
 
-def test_blocked_skips_account_and_persists(env):
+def test_blocked_stops_with_wait_hint_and_is_not_persisted(env):
     r, store, provs, _ = env
     provs["flow"].outcomes = {"alice": [Blocked("waf")]}
     res = r.run(job(store, kind="image"))
-    # a Flow WAF block is scoped to that profile (flow:alice); another account's Flow is tried next
-    assert res.route == "flow:bob"
-    assert store.account_blocked("flow:alice") == "waf" and store.account_blocked("gemini_web:alice") is None
+    # Flow refused once: the job stops with a wait hint. No account ban is stored, no other account is tried.
+    assert res.status == "failed" and res.exit_code == 10 and res.route == "flow:alice"
+    assert "기다릴 것" in res.detail and "gemflow retry" in res.detail and provs["aistudio"].calls == []
     provs["flow"].calls.clear()
-    r.run(job(store, kind="image", prompt="again"))
-    assert provs["flow"].calls == [("bob", "again")]  # flow:alice stays skipped, flow:bob still first
-    assert store.get_job(store.list_jobs(1)[0]["id"])["route"] == "flow:bob"
+    again = r.run(job(store, kind="image", prompt="again"))
+    assert provs["flow"].calls[0] == ("alice", "again")  # next job tries flow:alice again, nothing was skipped
+    assert again.status == "succeeded"
 
 
 def test_subscription_transient_retried_once(env):
@@ -182,14 +182,14 @@ def test_metered_transient_not_retried(env):
     assert rows[0]["status"] == "unknown"
 
 
-def test_image_flow_quota_falls_through_to_gemini_before_api(env):
+def test_image_flow_quota_goes_to_api_approval_never_to_gemini_web(env):
     r, store, provs, _ = env
     provs["flow"].outcomes = {"alice": [QuotaExhausted()], "bob": [QuotaExhausted()]}
     res = r.run(job(store, kind="image"))
-    assert res.status == "succeeded" and res.route == "gemini_web:alice"
+    assert res.status == "needs_approval"
     assert provs["flow"].calls == [("alice", "p"), ("bob", "p")]
-    assert provs["gemini_web"].calls == [("alice", "p")]
-    assert provs["aistudio"].calls == []
+    assert provs["gemini_web"].calls == []
+    assert provs["aistudio"].calls == []  # not called until the user approves
 
 
 def test_via_without_metered_ends_held(env):

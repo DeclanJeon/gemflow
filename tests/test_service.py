@@ -106,11 +106,9 @@ def test_cli_image_options_reach_request(tmp_path, monkeypatch):
     assert GenRequest.from_json(job["request"]).count == 2
 
 
-def test_cli_unblock_and_quota(tmp_path, monkeypatch):
+def test_cli_quota_has_no_account_blocks(tmp_path, monkeypatch):
     svc, _ = make(tmp_path)
-    svc.store.block_account("flow:alice", "waf")
     monkeypatch.setattr(cli, "_service", lambda: svc)
-    out = CliRunner().invoke(cli.main, ["quota", "--json"]).output
-    assert json.loads(out)["blocked_accounts"][0]["account"] == "flow:alice"
-    assert CliRunner().invoke(cli.main, ["unblock", "alice"]).exit_code == 0
-    assert svc.store.account_blocked("flow:alice") is None
+    out = json.loads(CliRunner().invoke(cli.main, ["quota", "--json"]).output)
+    assert out == {"exhausted_routes": []}
+    assert CliRunner().invoke(cli.main, ["unblock", "alice"]).exit_code != 0  # the command is gone

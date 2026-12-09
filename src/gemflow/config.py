@@ -31,7 +31,8 @@ def _toml_key(k: str) -> str:
 def _default_order() -> dict[str, list[str]]:
     # Provider priority (first = tried first on every account). Vector art and video belong on Flow;
     # music belongs on Flow Music first, with the Gemini app as the final subscription fallback.
-    return {"music": ["flow_music", "gemini_web"], "image": ["flow", "gemini_web"], "video": ["flow", "gemini_web"]}
+    # Images and video are Flow-only: a Flow refusal never falls through to the Gemini app (it makes other styles).
+    return {"music": ["flow_music", "gemini_web"], "image": ["flow"], "video": ["flow"]}
 
 
 def _default_models() -> dict[str, str]:
@@ -60,7 +61,11 @@ class Settings:
     mcp_wait_s: int = 150
     gate_wait_s: float = 900.0
     flow_max_credits: int = 100
-    flow_image_model: str = "latest"
+    # Seconds to keep between two Flow submissions on the same account (random in [lo, hi]). Closely spaced
+    # bursts are what triggered Flow's PUBLIC_ERROR_UNUSUAL_ACTIVITY refusals.
+    flow_submit_gap_s: tuple[float, float] = (30.0, 60.0)
+    flow_headed_retry: bool = True  # an image that hit a UI selector drift is retried once in a visible browser
+    flow_image_model: str = "nano3"  # Nano Banana 3 (gflow alias); "latest" = newest non-lite in gflow's catalog
     # Gemini web model mode used for generation ("" = leave whatever the account has). The mode is saved on the
     # account, and e.g. "심층 분석 (Neon)" cannot call the music/video tools, so we pin one and restore the old one.
     gemini_web_mode: str = "자동 모드"
@@ -130,6 +135,8 @@ class Settings:
                 s.output_dir = Path(val).expanduser()
             elif key == "submit_jitter_s":
                 s.submit_jitter_s = (float(val[0]), float(val[1]))
+            elif key == "flow_submit_gap_s":
+                s.flow_submit_gap_s = (float(val[0]), float(val[1]))
             else:
                 setattr(s, key, val)
         return s

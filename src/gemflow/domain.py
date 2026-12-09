@@ -25,6 +25,12 @@ class GenRequest:
     pro: bool = False
     model: str | None = None  # per-request model override (Flow alias like veo-lite, or an API model id)
     ref_mode: Literal["initial_frame", "r2v"] | None = None
+    # Flow image extras (Nano Banana): thinking level, an existing Flow project (continuity across a series)
+    # and saved Flow character entity ids. Ignored by every other path.
+    thinking: Literal["low", "medium", "high"] | None = None
+    project: str | None = None
+    characters: tuple[str, ...] = ()
+    transparent: bool = False  # Nano Banana 3 true transparency (RGBA PNG), checked after generation
 
     def validate(self) -> None:
         if not self.prompt.strip():
@@ -40,10 +46,21 @@ class GenRequest:
             raise ValueError(f"{self.kind} 비율 미지원: {self.aspect} (가능: {', '.join(sorted(allowed[self.kind]))})")
         if self.aspect and self.kind == "music":
             raise ValueError("음악에는 aspect 없음")
+        if (self.thinking or self.project or self.characters or self.transparent) and self.kind != "image":
+            raise ValueError("thinking/project/characters/transparent는 image에서만 지원")
 
     def to_json(self) -> str:
         d = asdict(self)
         d["refs"] = list(self.refs)
+        d["characters"] = list(self.characters)
+        # keep the digest of requests that do not use the Flow image extras identical to older releases
+        for k in ("thinking", "project"):
+            if d[k] is None:
+                del d[k]
+        if not d["characters"]:
+            del d["characters"]
+        if not d["transparent"]:
+            del d["transparent"]
         return json.dumps(d, sort_keys=True, ensure_ascii=False)
 
     @classmethod
@@ -52,6 +69,10 @@ class GenRequest:
         d["refs"] = tuple(d.get("refs") or ())
         d.setdefault("model", None)
         d.setdefault("ref_mode", None)
+        d.setdefault("thinking", None)
+        d.setdefault("project", None)
+        d.setdefault("transparent", False)
+        d["characters"] = tuple(d.get("characters") or ())
         return cls(**d)
 
     def digest(self) -> str:

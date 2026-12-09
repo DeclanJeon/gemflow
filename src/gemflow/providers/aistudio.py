@@ -74,6 +74,8 @@ class AiStudioProvider:
     def unsupported_reason(self, req: GenRequest) -> str | None:
         if not self._key():
             return "GEMINI_API_KEY 없음 (환경변수 또는 ~/.config/gemflow/.env)"
+        if any(not Path(r).is_file() for r in req.refs):
+            return "API 경로는 로컬 파일 참조만 지원 (Flow 미디어 ID 참조는 Flow 전용)"
         if req.kind == "video" and len(req.refs) > 3:
             return "Omni 참조 이미지는 최대 3개"
         return None

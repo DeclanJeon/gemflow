@@ -87,12 +87,12 @@ flowchart LR
     K -->|music| FM["🎵 Flow Music<br/>계정 1 → 계정 2"]
     FM -->|"크레딧 소진 · 미지원"| M1["Gemini 웹<br/>계정 1 → 계정 2"]
     M1 -->|"한도 소진"| H[("보류 held<br/>종료 코드 21")]
-    K -->|"image · video"| F1["🖼️🎬 Flow<br/>계정 1 → 계정 2"]
-    F1 -->|"차단 · 한도"| G1["Gemini 웹<br/>계정 1 → 계정 2"]
-    G1 -->|"한도 소진"| A{{"🛡️ 승인 게이트"}}
+    K -->|"image · video"| F1["🖼️🎬 Flow 전용<br/>계정 1 → 계정 2"]
+    F1 -->|"한도 소진"| A{{"🛡️ 승인 게이트"}}
     A -->|"승인 1건 = API 1회"| API["API<br/>Nano Banana · Omni"]
     A -->|"거절 · 비대화형"| H
     FM -->|성공| S[("파일 + .json 사이드카<br/>사용량·비용 기록")]
+    F1 -->|"거절"| W["그 작업만 실패 + 대기 안내<br/>(차단 저장 없음)"]
     F1 -->|성공| S
     M1 -->|성공| S
     API -->|성공| S
@@ -101,13 +101,14 @@ flowchart LR
 | 종류 | 1순위 | 2순위 | 대체 (승인 필요, 과금) |
 |---|---|---|---|
 | 🎵 음악 | **Flow Music**(계정 1 → 계정 2) | Gemini 웹(구독 한도, 과금 없음) | 없음 — 실패 시 종료 |
-| 🖼️ 이미지 | **Flow**(계정 1 → 계정 2) | Gemini 웹 | Nano Banana 3, `--pro`면 Nano Banana Pro |
-| 🎬 영상 | **Flow**(계정 1 → 계정 2) | Gemini 웹 | Gemini Omni 1.2 Flash (720p 기준 약 $0.07/초) |
+| 🖼️ 이미지 | **Flow**(계정 1 → 계정 2) — 기본 **Nano Banana 3** | 없음(Flow 전용) | Nano Banana 3 API(승인 후) |
+| 🎬 영상 | **Flow**(계정 1 → 계정 2) | 없음(Flow 전용) | Gemini Omni 1.2 Flash (720p 기준 약 $0.07/초) |
 
 - `gemflow routes` — 지금 설정에서 각 종류가 실제로 어떤 순서로 시도되는지, 어느 경로가 지금 불가한지(키 없음 등)를 **생성 없이** 보여줍니다.
 - 음악은 Flow Music 크레딧이 소진되거나 요청을 지원하지 않으면 Gemini 웹으로 내려가고, Gemini 웹까지 실패하면 종료합니다. 음악의 유료 API fallback은 없습니다.
-- 다음 경로로 넘어가는 경우는 **한도 소진**, **미지원 요청**, **차단**, 그리고 **앞 순서의 과금 경로가 사용 불가**한 경우입니다.
-- Google이 **차단**(WAF·비정상 활동)하면 차단된 경로(예: `flow:main`)만 건너뜁니다. Flow의 봇 점수는 브라우저 프로필 단위이므로 같은 계정의 Gemini 웹은 계속 씁니다. 차단은 `gemflow unblock <계정>`으로만 풀립니다. 모든 구독 경로가 차단되면 API로 넘어가지 않고 종료 코드 10으로 끝납니다.
+- 다음 경로로 넘어가는 경우는 **한도 소진**, **미지원 요청**, 그리고 **앞 순서의 과금 경로가 사용 불가**한 경우입니다.
+- Google이 Flow 제출을 **거절**(`PUBLIC_ERROR_UNUSUAL_ACTIVITY` 등)하면 그 작업만 종료 코드 10으로 실패하고 "수십 분~몇 시간 뒤 풀림, 그동안 연속 제출 금지, `gemflow retry <job>`"을 안내합니다. 계정 차단을 저장하지 않으므로 다음 작업은 그대로 다시 시도합니다(예전의 `unblock` 명령은 없어졌습니다).
+- 이미지가 Flow 화면 선택자 변경(`ui-selector-drift`)으로 실패하면, 과금이 없었던 경우에 한해 **보이는 브라우저(headed)로 1회 자동 재시도**합니다(`flow_headed_retry`). 같은 계정의 Flow 제출 사이에는 **최소 간격**(`flow_submit_gap_s`, 기본 30~60초)을 둡니다.
 - 그 밖의 문제(로그인 만료, 화면 변경, 콘텐츠 거절, 일시 오류)가 생기면 다른 경로로 넘어가지 않고 멈춥니다.
 - 순서 바꾸기: `~/.config/gemflow/config.toml`에 `[order]` / `[metered]`를 적으면 됩니다(예: 음악을 무료로만 쓰려면 `music = ["gemini_web"]`).
 
@@ -168,7 +169,10 @@ mkdir -p ~/.config/gemflow && echo 'GEMINI_API_KEY=...' > ~/.config/gemflow/.env
 
 ```bash
 gemflow music "비 오는 밤의 로파이 피아노" [--clip] [--json]
-gemflow image "노란 고무 오리" --aspect 1:1 -n 2 [--ref a.png] [--pro]
+gemflow image "노란 고무 오리" --aspect 1:1 -n 2 [--ref a.png|<Flow 미디어 UUID>] [--pro]
+#   Nano Banana 3 (기본): --thinking low|medium|high  --transparent(투명 배경 RGBA PNG, 알파 검사)
+#   --project <Flow 프로젝트>  --character <저장 캐릭터 ID>  프롬프트에 @이름 (참조는 최대 14장)
+gemflow upscale <media_id> --scale 2k|4k   # Flow가 만든 이미지 업스케일 (media_id = 결과 .json의 meta.media_ids)
 gemflow video "파도치는 해변 드론샷" --aspect 16:9 --duration 8 [--initial-frame f.png] [--model veo-lite]
 #   공통 옵션: --via flow|flow_music|gemini_web|api   --account NAME   --json
 
@@ -181,8 +185,18 @@ gemflow compose clip.mp4 --music bgm.mp3 --music-volume 0.2 --no-duck
 gemflow approve <approval_id>    # 승인 대기 중인 API 생성을 1회 실행
 gemflow routes [--json]          # 지금 설정의 시도 순서·불가 사유 (생성 없음)
 #   --model: 모델 직접 지정 (Flow 별칭 veo-lite/veo-fast/omni-1.2-flash/nano2/nano-pro, 또는 API 모델 id)
-#   이미지 기본값: Flow는 gflow가 지원하는 최신 numbered Nano Banana를 자동 선택하고, 아직 없으면 nano2(현재 Nano Banana 2.1)를 사용
-gemflow jobs | show <id> | retry <id> | quota | spend | usage [--days 7] | unblock <계정>
+#   이미지 기본값: Flow의 Nano Banana 3(`nano3`). 설정 `flow_image_model = "latest"`면 gflow 카탈로그의 최신 모델
+gemflow jobs | show <id> | retry <id> | quota | spend | usage [--days 7]
+
+# NotebookLM: 한 문장으로 만들기 (nlm 필요: uv tool install notebooklm-mcp-cli && nlm login)
+gemflow make "이 소재로 흑백만화를 세로로 한 페이지 만들어줘" --text "소재 본문" [--url … --youtube … --file x.pdf --notebook ID]
+gemflow make "팟캐스트를 토론 형식으로 만들어줘" --url https://example.com/article
+#   만화·팟캐스트·영상 개요·슬라이드·인포그래픽·보고서·퀴즈·플래시카드·마인드맵·데이터 표 (--kind로 직접 지정)
+#   --no-wait: 요청까지만 하고 끝냄 → gemflow studio list / resume <job>  (이미 만든 산출물은 다시 만들지 않음)
+
+# 패럴랙스 사이트 (Flow Nano Banana 3 투명 레이어, API 키·비용 승인 없음)
+gemflow parallax plan "제주 새벽 숲길" --scenes 5 --out spec.json   # 장면 스펙 초안 → 문구·프롬프트를 고친다
+gemflow parallax build spec.json --out ./site [--dry-run]          # 배경 → 투명 레이어(알파 검사·재시도) → WebP → index.html
 gemflow accounts list | add NAME [--gflow-profile P] | remove NAME   # 계정 등록 관리 (순서 = 우선순위)
 gemflow auth import --account NAME       # Gemini 웹: 로그인된 gflow 프로필 복사 + 계정 등록
 gemflow auth login --account NAME        # Gemini 웹: 직접 로그인 (Chrome 창) + 계정 등록
@@ -192,7 +206,7 @@ gemflow flowmusic recon --account NAME   # Flow Music UI 계약 학습 (생성 �
 gemflow flowmusic doctor --account NAME  # Flow Music 프로필·계약 점검
 gemflow auth status [--account NAME]     # 로그인 상태 확인 (--surface flow_music 가능)
 gemflow doctor [--live]
-gemflow updater run|status|rollback|unblock <v>|install|uninstall
+gemflow updater run|status|rollback|unblock <v>|install|uninstall   # 여기 unblock은 gflow 버전 차단 해제
 ```
 
 **종료 코드**: 0 성공 / 2 사용법 / 3 로그인 / 4 진행 중(백그라운드) / 10 차단 / 20 승인 필요 / 21 모든 경로 소진·보류 / 23 화면·계약 변경 / 30 콘텐츠 거절 / 40 일시 오류
@@ -207,6 +221,7 @@ pi, Claude Code 같은 MCP 클라이언트의 설정에 추가합니다.
 "gemflow": { "command": "/home/<you>/.local/bin/gemflow", "args": ["mcp"], "timeout": 300 }
 ```
 
+- 도구: `gemflow_music|image|video|image_upscale|approve|job|retry|quota|usage|spend`, NotebookLM `gemflow_make|studio_job|studio_list`, 패럴랙스 `gemflow_parallax_plan|build|status`.
 - 생성 도구는 결과가 나올 때까지 최대 150초 기다립니다. 그 안에 끝나지 않으면 `status: running`과 `job_id`를 돌려주므로, `gemflow_job`으로 이어서 확인하면 됩니다.
 - 같은 요청이 이미 진행 중이면 새로 만들지 않고 기존 `job_id`를 돌려줍니다(한도 중복 소모 방지).
 - 클라이언트 연결이 끊겨도 진행 중인 생성은 끝까지 진행되고 결과는 DB와 파일에 남습니다.

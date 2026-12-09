@@ -1,9 +1,9 @@
 """Route a job across subscription paths, then gate the metered fallback on approval.
 
 Rules (spec 6.2-6.4):
-- fall through only on QuotaExhausted / Unsupported; Blocked skips the rest of that
-  account (persisted) and continues with the next account;
-- every other outcome stops the job;
+- fall through only on QuotaExhausted / Unsupported;
+- every other outcome stops the job; a Blocked (Flow "unusual activity") stops it with a wait hint and is
+  never persisted as an account ban: the next job simply tries again;
 - a metered call needs a consumed approval, happens exactly once, and is never retried.
 """
 
@@ -36,10 +36,6 @@ from gemflow.domain import (
 from gemflow.store import Store
 
 
-def via_default(via: str | None) -> bool:
-    return via in (None, "gemini_web", "flow", "flow_music")
-
-
 def update_hint(store: Store) -> str | None:
     from gemflow.updater import recent_update_hint
 
@@ -66,6 +62,10 @@ class JobResult:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+BLOCKED_HINT = ("Google이 비정상 활동으로 이번 제출을 거절함(과금 없음). 보통 수십 분~몇 시간 뒤 풀리니 "
+                "그동안 이 계정으로 연속 제출하지 말고 기다릴 것")
 
 
 class Router:
@@ -130,8 +130,6 @@ class Router:
         job = self.store.get_job(job_id)
         req = GenRequest.from_json(job["request"])
         self.store.set_job(job_id, status="running")
-        blocked_seen = False
-        usable = 0  # subscription routes that were not skipped for an account block
         notes: list[str] = []
         routes = self.plan(req, job["via"], job["account"])
         for i, route in enumerate(routes):
@@ -140,9 +138,6 @@ class Router:
             if prov is None:
                 continue
             if prov.billing == "metered":
-                if blocked_seen and usable == 0 and via_default(job["via"]) and last:
-                    return self._fail(job_id, None, "blocked",
-                                      "모든 계정이 차단됨 — 확인 후 `gemflow unblock <계정>`: " + "; ".join(notes))
                 # A metered route that the user listed *before* a subscription route (Lyria -> Gemini web)
                 # must be able to fall through: unusable API is not a reason to stop when a free path
                 # is queued behind it. A refusal of the cost approval still stops the job by design.
@@ -154,12 +149,6 @@ class Router:
                                             detail="API 경로 사용 불가: " + reason + " | " + "; ".join(notes))
                     continue
                 return self._metered_gate(job_id, req, route, prov, approver, notes)
-            if reason := self.store.account_blocked(route.key):
-                self.store.add_attempt(job_id, route.key, "skipped", f"계정 차단: {reason}")
-                blocked_seen = True
-                notes.append(f"{route.key}: 계정 차단")
-                continue
-            usable += 1
             self.store.set_job(job_id, status="running")  # heartbeat: keeps a long multi-route run from looking stale
             qkey = self._quota_key(route, req.kind)
             if until := self.store.quota_blocked_until(qkey):
@@ -181,11 +170,9 @@ class Router:
                 case Unsupported():
                     notes.append(f"{route.key}: {out.reason}")
                 case Blocked():
-                    # Scoped to the surface that was flagged (Flow reCAPTCHA scoring is per browser profile).
-                    self.store.block_account(route.key, out.reason)
-                    blocked_seen = True
-                    usable -= 1
-                    notes.append(f"{route.key}: 차단됨 — `gemflow unblock {route.account}`로 해제")
+                    # A rate/behaviour refusal, not a ban: nothing is stored, so the next job tries again.
+                    return self._fail(job_id, route, "blocked", f"{route.key}: {BLOCKED_HINT} ({out.reason})"
+                                      f" — 준비되면 `gemflow retry {job_id}`")
                 case AuthRequired():
                     return self._fail(job_id, route, "auth",
                                       f"{route.key}: 로그인 필요 — `gemflow auth login --account {route.account}`"
@@ -200,8 +187,6 @@ class Router:
                 case Transient():
                     return self._fail(job_id, route, "transient", f"{route.key}: {out.detail}")
         detail = "사용 가능한 경로 없음: " + "; ".join(notes)
-        if blocked_seen and usable == 0:
-            return self._fail(job_id, None, "blocked", detail)
         return self._finish(job_id, "held", "held", None, detail=detail)
 
     def approve(self, approval_id: str, method: str) -> JobResult:

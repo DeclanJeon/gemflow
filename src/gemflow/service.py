@@ -30,14 +30,14 @@ class Service:
     @classmethod
     def default(cls) -> Service:
         from gemflow.providers.aistudio import AiStudioProvider
-        from gemflow.providers.flow import FlowProvider
+        from gemflow.providers.flow import FlowProvider, flow_pace
         from gemflow.providers.flow_music.driver import FlowMusicProvider
         from gemflow.providers.gemini_web.driver import GeminiWebProvider
         from gemflow.providers.lyria import LyriaProvider
 
         settings = Settings.load()
         store = Store(paths.db_path())
-        providers = {"gemini_web": GeminiWebProvider(settings), "flow": FlowProvider(settings),
+        providers = {"gemini_web": GeminiWebProvider(settings), "flow": FlowProvider(settings, pacer=flow_pace),
                      "flow_music": FlowMusicProvider(settings),
                      "aistudio": AiStudioProvider(settings), "lyria": LyriaProvider(settings)}
         return cls(settings, store, Router(settings, store, providers))
@@ -135,13 +135,34 @@ class Service:
                          route=job["route"], detail=detail, approval=approval,
                          attempts=self.store.attempts(job["id"]))
 
+    def upscale(self, media_id: str, scale: str = "2k", account: str | None = None,
+                project: str | None = None) -> dict:
+        """Flow image upscale (2k/4k) for a Flow-generated media id. Runs on the first account, under the job gate."""
+        from gemflow.domain import Success
+        from gemflow.gate import GateBusy, job_gate
+
+        acct = account or (self.settings.accounts[0] if self.settings.accounts else None)
+        if acct is None:
+            raise NoAccountsError(NO_ACCOUNTS_HINT)
+        prov = self.router.providers["flow"]
+        out_dir = paths.ensure(self.settings.output_dir / "upscale")
+        try:
+            with job_gate(self.settings.gate_wait_s):
+                out = prov.upscale(media_id, scale, acct, out_dir, project)
+        except GateBusy as e:
+            return {"status": "failed", "detail": f"{e} — 잠시 후 다시 시도"}
+        if isinstance(out, Success):
+            return {"status": "succeeded", "files": [str(f) for f in out.files], "route": f"flow:{acct}", **out.meta}
+        from gemflow.router import _detail
+
+        return {"status": "failed", "kind": type(out).__name__, "detail": _detail(out)}
+
     def jobs(self, limit: int = 20) -> list[dict]:
         keys = ("id", "kind", "status", "route", "created_at", "detail")
         return [{k: j[k] for k in keys} for j in self.store.list_jobs(limit)]
 
     def quota(self) -> dict:
-        return {"exhausted_routes": self.store.quota_rows(active_only=True),
-                "blocked_accounts": self.store.block_rows()}
+        return {"exhausted_routes": self.store.quota_rows(active_only=True)}
 
     def spend(self) -> dict:
         return {"month_total_usd": round(self.store.month_spend(), 4), "recent": self.store.spend_rows(20)}
@@ -167,5 +188,3 @@ class Service:
             totals["flow_credits"] += r["flow_credits"] or 0
         return {"days": days, "by_route": sorted(by.values(), key=lambda x: -x["runs"]), "totals": totals}
 
-    def unblock(self, account: str) -> None:
-        self.store.unblock_account(account)

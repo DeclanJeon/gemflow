@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +18,13 @@ def _service():
     from gemflow.service import Service
 
     return Service.default()
+
+
+def _studio():
+    from gemflow.config import Settings
+    from gemflow.notebook import Studio
+
+    return Studio(Settings.load())
 
 
 def _tty_approver(info: dict) -> bool:
@@ -57,6 +65,16 @@ def _run(req: GenRequest, via, account, as_json) -> None:
     _emit(res, as_json)
 
 
+_UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def _check_refs(refs) -> None:
+    """A ref is an existing local file or the media UUID of an image already in Flow."""
+    for r in refs:
+        if not (Path(r).is_file() or _UUID.match(r)):
+            raise click.UsageError(f"참조를 찾을 수 없음 (파일 경로 또는 Flow 미디어 UUID): {r}")
+
+
 _common = [
     click.option("--via", type=click.Choice(["flow", "flow_music", "gemini_web", "api"]), default=None,
                  help="경로 고정: flow(이미지·영상) | flow_music(음악) | gemini_web | api (api여도 승인은 받음)"),
@@ -95,16 +113,45 @@ def music(prompt, clip, refs, model, via, account, as_json):
 
 @main.command()
 @click.argument("prompt")
-@click.option("--ref", "refs", multiple=True, type=click.Path(exists=True, dir_okay=False))
+@click.option("--ref", "refs", multiple=True,
+              help="참조 이미지: 로컬 파일 경로 또는 이미 올라간 Flow 미디어 ID(UUID). Nano Banana 3은 최대 14장")
 @click.option("--aspect", default=None)
 @click.option("-n", "--count", default=1, type=click.IntRange(1, 4))
 @click.option("--pro", is_flag=True, help="Nano Banana Pro")
-@click.option("--model", default=None, help="모델 직접 지정 (Flow: nano2/nano-pro …; 기본은 지원되는 최신 Nano Banana)")
+@click.option("--model", default=None, help="모델 직접 지정 (Flow: nano3/nano-pro/nano2 …; 기본은 Nano Banana 3)")
+@click.option("--thinking", type=click.Choice(["low", "medium", "high"]), default=None,
+              help="Nano Banana 생각 수준 (Flow 설정창 값)")
+@click.option("--transparent", is_flag=True, help="투명 배경 PNG(RGBA)로 생성하고 알파를 검사")
+@click.option("--project", default=None, help="이 Flow 프로젝트 안에서 생성 (시리즈 일관성)")
+@click.option("--character", "characters", multiple=True, help="저장된 Flow 캐릭터 엔티티 ID (--project 필요, 반복 가능)")
 @common
-def image(prompt, refs, aspect, count, pro, model, via, account, as_json):
-    """이미지 생성."""
+def image(prompt, refs, aspect, count, pro, model, thinking, transparent, project, characters, via, account, as_json):
+    """이미지 생성 (Flow Nano Banana). 프롬프트에 @이름 으로 저장된 캐릭터를 부를 수 있음."""
+    _check_refs(refs)
     _run(GenRequest(kind="image", prompt=prompt, refs=tuple(refs), aspect=aspect, count=count, pro=pro,
-                    model=model), via, account, as_json)
+                    model=model, thinking=thinking, project=project, characters=tuple(characters),
+                    transparent=transparent),
+         via, account, as_json)
+
+
+@main.command()
+@click.argument("media_id")
+@click.option("--scale", type=click.Choice(["2k", "4k"]), default="2k", help="4k는 Flow Ultra 요금제만")
+@click.option("--account", default=None)
+@click.option("--project", default=None, help="gflow가 기록하지 않은 이미지(웹 UI에서 만든 것)일 때만")
+@click.option("--json", "as_json", is_flag=True)
+def upscale(media_id, scale, account, project, as_json):
+    """Flow가 만든 이미지를 2K/4K로 업스케일 (media_id는 결과 파일 옆 .json의 meta.media_ids)."""
+    try:
+        res = _service().upscale(media_id, scale, account, project)
+    except ValueError as e:
+        raise click.UsageError(str(e)) from None
+    if as_json:
+        click.echo(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        click.echo(("완료: " + ", ".join(res["files"])) if res["status"] == "succeeded" else "실패: " + res["detail"])
+    if res["status"] != "succeeded":
+        raise SystemExit(1)
 
 
 @main.command()
@@ -249,16 +296,14 @@ def jobs(limit):
 @main.command()
 @click.option("--json", "as_json", is_flag=True)
 def quota(as_json):
-    """한도 소진 경로와 차단된 계정."""
+    """한도 소진된 경로."""
     q = _service().quota()
     if as_json:
         click.echo(json.dumps(q, ensure_ascii=False, indent=2))
         return
     for r in q["exhausted_routes"]:
         click.echo(f"소진  {r['route']:<22} 회복 예상 {r['until'][:16]}  {r['detail'] or ''}")
-    for b in q["blocked_accounts"]:
-        click.echo(f"차단  {b['account']:<22} {b['reason']}  (해제: gemflow unblock {b['account']})")
-    if not q["exhausted_routes"] and not q["blocked_accounts"]:
+    if not q["exhausted_routes"]:
         click.echo("모든 경로 사용 가능")
 
 
@@ -292,14 +337,6 @@ def usage(days, as_json):
         click.echo(f"  {r['route']:<22} {r['runs']:>3}건 ({kinds}){extra}")
     t = u["totals"]
     click.echo(f"합계 {t['runs']}건 성공, {t['failed']}건 실패/보류, Flow 크레딧 {t['flow_credits']:g}, API ${t['usd']:.2f}")
-
-
-@main.command()
-@click.argument("account")
-def unblock(account):
-    """차단 표시 해제 (사람이 확인한 뒤에만)."""
-    _service().unblock(account)
-    click.echo(f"{account} 차단 해제")
 
 
 @main.group()
@@ -562,6 +599,12 @@ def doctor(live):
         line((profile_dir(acct) / "Default").exists(), f"Gemini 웹 프로필 {acct}: {profile_dir(acct)}")
     click.echo(("OK   " if load_api_key() else "INFO ") + "GEMINI_API_KEY " + ("있음" if load_api_key() else
                "없음 — 구독 소진 시 API 대체 불가 (~/.config/gemflow/.env)"))
+    import shutil as _sh
+
+    click.echo(("OK   " if _sh.which("nlm") else "INFO ") + "nlm(NotebookLM) " + ("있음" if _sh.which("nlm") else
+               "없음 — `gemflow make`를 쓰려면: uv tool install notebooklm-mcp-cli && nlm login"))
+    click.echo(("OK   " if _sh.which("pdftoppm") else "INFO ") + "pdftoppm " + ("있음" if _sh.which("pdftoppm") else
+               "없음 — 흑백 만화 PDF 변환에 필요: sudo apt install poppler-utils"))
     click.echo(f"INFO 출력 폴더: {s.output_dir}")
     click.echo(f"INFO DB: {paths.db_path()}")
     click.echo("INFO gflow: " + json.dumps(_updater().status(), ensure_ascii=False))
@@ -572,6 +615,148 @@ def doctor(live):
             st = wauth.status(acct)
             line(st["logged_in"], f"Gemini 웹 {acct}: {st}")
     sys.exit(0 if ok else 1)
+
+
+@main.command()
+@click.argument("request")
+@click.option("--text", "-t", "texts", multiple=True, help="소재 텍스트 (반복 가능)")
+@click.option("--url", "urls", multiple=True, help="소재 웹 주소 (반복 가능)")
+@click.option("--youtube", "youtube", multiple=True, help="소재 유튜브 주소 (반복 가능)")
+@click.option("--file", "files", multiple=True, type=click.Path(exists=True, dir_okay=False), help="소재 파일(PDF 등)")
+@click.option("--notebook", default=None, help="이미 있는 NotebookLM 노트북 ID (소스 추가 없이 그 소스로 생성)")
+@click.option("--kind", type=click.Choice(["comic", "audio", "video", "slides", "infographic", "report", "quiz",
+                                           "flashcards", "mindmap", "data-table"]), default=None,
+              help="산출물 종류를 직접 지정 (생략하면 요청문에서 판정)")
+@click.option("--title", default="", help="노트북 제목")
+@click.option("--language", default=None, help="BCP-47 언어 (기본: 요청문이 한글이면 ko)")
+@click.option("--no-wait", is_flag=True, help="생성 요청까지만 하고 끝냄 (`gemflow studio resume JOB`으로 이어서)")
+@click.option("--json", "as_json", is_flag=True)
+def make(request, texts, urls, youtube, files, notebook, kind, title, language, no_wait, as_json):
+    """NotebookLM으로 만들기: "이 소재로 흑백만화 만들어줘", "팟캐스트 만들어줘" 등 (만화·팟캐스트·영상 개요·슬라이드·
+    인포그래픽·보고서·퀴즈·플래시카드·마인드맵·데이터 표)."""
+    from gemflow import notebook as nbk
+
+    try:
+        req, note = nbk.request_from_text(request, kind=kind, texts=texts, urls=urls, youtube=youtube, files=files,
+                                          notebook_id=notebook, title=title, language=language)
+    except ValueError as e:
+        raise click.UsageError(str(e)) from None
+    studio = _studio()
+    if note and not as_json:
+        click.echo(note, err=True)
+    job = studio.start(req)
+    if no_wait:
+        while job["status"] == "running" and job["phase"] != "generating":
+            job = studio.advance(job["id"])
+    else:
+        if not as_json:
+            click.echo(f"{nbk.LABELS[req.kind]} 생성 시작 (job {job['id']}) — 몇 분 걸릴 수 있음", err=True)
+        job = studio.run_to_completion(job["id"])
+    _emit_studio(job, as_json)
+
+
+def _emit_studio(job: dict, as_json: bool) -> None:
+    if as_json:
+        click.echo(json.dumps(job, ensure_ascii=False, indent=2))
+    else:
+        click.echo(f"[{job['status']}/{job['phase']}] job {job['id']}" + (f" 노트북 {job['notebook_id']}" if job.get("notebook_id") else ""))
+        for f in job.get("files") or []:
+            click.echo(f"  {f}")
+        if job.get("detail"):
+            click.echo(f"  {job['detail']}")
+    if job["status"] == "failed":
+        raise SystemExit(1)
+
+
+@main.group()
+def parallax():
+    """스크롤 연동 2.5D 패럴랙스 사이트 (Flow Nano Banana 3 투명 레이어)."""
+
+
+@parallax.command("plan")
+@click.argument("brief")
+@click.option("--scenes", default=5, type=click.IntRange(3, 8), help="장면 수 (표지+중간+마무리)")
+@click.option("--style", default="", help="스타일 앵커 한 문장 (색·질감·빛)")
+@click.option("--out", type=click.Path(dir_okay=False), default=None, help="spec.json 저장 경로 (생략하면 화면 출력)")
+def parallax_plan(brief, scenes, style, out):
+    """브리프로 장면 스펙 초안을 만든다. 생성 전에 spec.json의 문구·프롬프트를 고칠 것."""
+    from gemflow import parallax as pxm
+
+    spec = pxm.plan(brief, scenes=scenes, style=style)
+    text = json.dumps(spec.to_dict(), ensure_ascii=False, indent=2)
+    if out:
+        Path(out).write_text(text)
+        click.echo(f"{out} 저장 — 장면 {len(spec.scenes)}개, 생성 {spec.total_generations()}회 예상")
+    else:
+        click.echo(text)
+
+
+@parallax.command("build")
+@click.argument("spec_file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--out", type=click.Path(file_okay=False), required=True, help="사이트 출력 폴더 (이어하기 가능)")
+@click.option("--account", default=None)
+@click.option("--retries", default=2, type=click.IntRange(0, 5), help="알파 검사 실패·생성 실패 시 재시도 횟수")
+@click.option("--dry-run", is_flag=True, help="생성하지 않고 호출 계획만 출력")
+@click.option("--json", "as_json", is_flag=True)
+def parallax_build(spec_file, out, account, retries, dry_run, as_json):
+    """spec.json → 장면 배경 → 투명 레이어(알파 검사) → WebP → index.html. Flow 전용, API 비용 없음."""
+    from gemflow import parallax as pxm
+
+    try:
+        spec = pxm.Spec.from_dict(json.loads(Path(spec_file).read_text()))
+    except (ValueError, OSError) as e:
+        raise click.UsageError(f"스펙 오류: {e}") from None
+    gen = None if dry_run else pxm.service_generator(_service(), account)
+    try:
+        report = pxm.build(spec, Path(out), gen, retries=retries, dry_run=dry_run)
+    except pxm.ParallaxBlocked as e:
+        click.echo(f"Flow가 거절함: {e}\n수십 분 뒤 같은 명령을 다시 실행하면 만든 레이어는 건너뛰고 이어서 진행합니다.", err=True)
+        raise SystemExit(10) from None
+    except pxm.ParallaxError as e:
+        click.echo(f"실패: {e}", err=True)
+        raise SystemExit(1) from None
+    if as_json:
+        click.echo(json.dumps(report, ensure_ascii=False, indent=2))
+    elif dry_run:
+        click.echo(f"계획: Flow 생성 {report['total']}회")
+        for c in report["calls"]:
+            click.echo(f"  {c['scene']}/{c['plane']}{' (투명)' if c['transparent'] else ''}")
+    else:
+        click.echo(f"완료: {Path(out) / 'index.html'} (생성 {report['generated']}회, 건너뜀 {report['skipped']}회)")
+        for w in report["warnings"]:
+            click.echo(f"  주의: {w}")
+
+
+@main.group()
+def studio():
+    """NotebookLM 작업(`make`가 만든 것) 조회·재개."""
+
+
+@studio.command("list")
+@click.option("--json", "as_json", is_flag=True)
+def studio_list(as_json):
+    jobs = _studio().list_jobs()
+    if as_json:
+        click.echo(json.dumps(jobs, ensure_ascii=False, indent=2))
+        return
+    for j in jobs:
+        click.echo(f"{j['id']}  {j['kind']:<11} {j['status']:<9} {j['phase']:<11} {j['updated_at']}")
+    if not jobs:
+        click.echo("작업 없음")
+
+
+@studio.command("resume")
+@click.argument("job_id")
+@click.option("--no-wait", is_flag=True, help="한 단계만 진행하고 끝냄")
+@click.option("--json", "as_json", is_flag=True)
+def studio_resume(job_id, no_wait, as_json):
+    """중단·대기 중인 작업을 이어서 진행(이미 만든 산출물은 다시 만들지 않음)."""
+    s = _studio()
+    try:
+        job = s.advance(job_id) if no_wait else s.run_to_completion(job_id)
+    except KeyError as e:
+        raise click.UsageError(str(e.args[0])) from None
+    _emit_studio(job, as_json)
 
 
 if __name__ == "__main__":
