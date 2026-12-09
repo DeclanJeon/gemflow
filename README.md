@@ -4,12 +4,12 @@
 
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-339%20passed-3fb950?logo=pytest&logoColor=white">
+  <img alt="tests" src="https://img.shields.io/badge/tests-346%20passed-3fb950?logo=pytest&logoColor=white">
   <img alt="Gemini" src="https://img.shields.io/badge/Gemini-subscription--first-8E75B2?logo=googlegemini&logoColor=white">
   <img alt="Google Flow" src="https://img.shields.io/badge/Google%20Flow-via%20gflow-ff8a3d">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-stdio-7c5cff">
   <img alt="platform" src="https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black">
-  <img alt="status" src="https://img.shields.io/badge/status-v0.2.1-d946ef">
+  <img alt="status" src="https://img.shields.io/badge/status-v0.2.2-d946ef">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-3fb950">
 </p>
 
@@ -269,6 +269,12 @@ WantedBy=default.target
 
 루프백 주소에만 바인딩하고, Host/Origin이 다른 요청(DNS 리바인딩)은 거부합니다(421/403).
 
+**gflow MCP도 같은 서버에서 1개만**: gflow MCP는 stdio 전용이라 세션마다 따로 떴습니다. http 모드의 gemflow는 `gflow mcp run` 프로세스를 **하나만** 띄워 `/gflow/mcp`로 내보냅니다(도구 35개, 이름 그대로). 에이전트 설정의 gflow 항목을 URL로 바꾸면 됩니다. 같은 Flow 프로필을 여러 세션이 동시에 잡아 생기던 `ProfileLockedError`도 줄어듭니다. gflow 프로세스가 죽으면 다음 호출에서 다시 띄우고, gemflow 업데이터가 gflow를 새 버전으로 설치하면 진행 중인 호출이 없을 때 새 버전으로 갈아탑니다. 끄려면 `--no-gflow`.
+
+```json
+"gflow": { "url": "http://127.0.0.1:18792/gflow/mcp", "timeout": 1800 }
+```
+
 - 도구: `gemflow_music|image|video|image_upscale|approve|job|retry|quota|usage|spend`, NotebookLM `gemflow_make|studio_job|studio_list`, 패럴랙스 `gemflow_parallax_plan|build|status`.
 - 생성 도구는 결과가 나올 때까지 최대 150초 기다립니다. 그 안에 끝나지 않으면 `status: running`과 `job_id`를 돌려주므로, `gemflow_job`으로 이어서 확인하면 됩니다.
 - 같은 요청이 이미 진행 중이면 새로 만들지 않고 기존 `job_id`를 돌려줍니다(한도 중복 소모 방지).
@@ -345,7 +351,7 @@ flowchart TD
 
 ```bash
 uv sync
-uv run pytest -q                              # 339 tests (실제 브라우저·유료 API는 쓰지 않음)
+uv run pytest -q                              # 346 tests (실제 브라우저·유료 API는 쓰지 않음)
 uv run python scripts/make_readme_assets.py   # 이 문서의 배너·스크린샷 다시 만들기
 ```
 
@@ -368,6 +374,7 @@ src/gemflow/
 ├── updater.py       gflow 릴리스 확인 · 설치 · 점검 · 되돌리기
 ├── gate.py          작업(공유)과 업데이트(독점) 사이의 파일 잠금
 ├── service.py       CLI와 MCP가 함께 쓰는 파사드
+├── mcp_bridge.py    stdio MCP(gflow) 1개를 중앙 http 서버 뒤에서 공유
 ├── cli.py · mcp_server.py
 ```
 

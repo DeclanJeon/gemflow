@@ -1,4 +1,8 @@
-"""stdio MCP server exposing gemflow to agents."""
+"""MCP server exposing gemflow to agents (stdio per session, or one shared streamable-HTTP server).
+
+In HTTP mode the same process also owns ONE upstream `gflow mcp run` (stdio-only) and re-exports its `gflow_*` tools on
+`/gflow/mcp`, so agents keep a server named "gflow" with the same tools while only one gflow process exists.
+"""
 
 from __future__ import annotations
 
@@ -6,9 +10,78 @@ import asyncio
 import json
 from typing import Literal
 
+import anyio
 from mcp.server.mcpserver import MCPServer
 
 from gemflow.domain import GenRequest
+from gemflow.mcp_bridge import BridgeError, StdioBridge
+
+
+class BridgedServer(MCPServer):
+    """An MCPServer that also lists and forwards the tools of an upstream stdio MCP server (``bridge``)."""
+
+    def __init__(self, *args, own_tools: bool = True, bridge: StdioBridge | None = None, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.own_tools = own_tools
+        self.bridge = bridge
+
+    def _is_own(self, name: str) -> bool:
+        return self.own_tools and self._tool_manager.get_tool(name) is not None
+
+    async def list_tools(self):
+        tools = await super().list_tools() if self.own_tools else []
+        if self.bridge is not None:
+            own = {t.name for t in tools}
+            try:
+                upstream = await anyio.to_thread.run_sync(self.bridge.list_tools)
+            except (BridgeError, Exception) as e:  # noqa: BLE001 - gemflow's own tools must stay usable
+                import logging
+
+                logging.getLogger("gemflow.mcp").warning("gflow 도구 목록을 가져오지 못함: %s", e)
+                upstream = []
+            tools += [t for t in upstream if t.name not in own]
+        return tools
+
+    def _tool_input_schema(self, name: str):
+        if self._is_own(name):
+            return super()._tool_input_schema(name)
+        if self.bridge is not None and (schema := self.bridge.schema(name)) is not None:
+            return schema
+        return super()._tool_input_schema(name) if self.own_tools else None
+
+    async def call_tool(self, name, arguments, context=None):
+        if not self._is_own(name) and self.bridge is not None:
+            if name not in await anyio.to_thread.run_sync(self.bridge.names):
+                from mcp.server.mcpserver.exceptions import ToolError
+
+                raise ToolError(f"Unknown tool: {name}")
+            return await anyio.to_thread.run_sync(lambda: self.bridge.call_tool(name, arguments))
+        return await super().call_tool(name, arguments, context)
+
+
+def gflow_only_server(bridge: StdioBridge) -> BridgedServer:
+    return BridgedServer(name="gflow", own_tools=False, bridge=bridge,
+                         instructions="Google Flow(gflow) 도구. 시스템 공용 gemflow 서버가 gflow 프로세스 하나를 모든 세션에 공유한다.")
+
+
+def gflow_bridge() -> StdioBridge:
+    from gemflow import gflow_bin
+    from gemflow.config import Settings
+
+    exe = gflow_bin.resolve(Settings.load())
+    return StdioBridge(exe, ["mcp", "run"], env={"GFLOW_CLI_UPDATE_CHECK": "0"},
+                       watch=lambda: _gflow_watch_path(exe))  # re-resolved: the dist-info name changes per version
+
+
+def _gflow_watch_path(exe: str) -> str | None:
+    """The installed gflow-cli dist-info RECORD next to that gflow's interpreter: rewritten on every (re)install."""
+    import glob
+    import shutil
+    from pathlib import Path
+
+    path = Path(shutil.which(exe) or exe).resolve()
+    hits = sorted(glob.glob(str(path.parent.parent / "lib" / "python3*" / "site-packages" / "gflow_cli-*.dist-info" / "RECORD")))
+    return hits[-1] if hits else None
 
 APPROVAL_RULE = (
     "status가 needs_approval이면 구독 한도가 소진되어 유료 AI Studio API가 필요하다는 뜻이다. "
@@ -16,7 +89,7 @@ APPROVAL_RULE = (
     "gemflow_approve를 호출하라. 사용자에게 묻지 않고 승인하지 마라."
 )
 
-server = MCPServer(
+server = BridgedServer(
     name="gemflow",
     instructions=(
         "Gemini 구독 한도(Flow Music·Gemini 웹·Google Flow)로 음악·이미지·영상을 생성한다. "
@@ -243,14 +316,50 @@ async def gemflow_parallax_status(out_dir: str) -> str:
     return json.dumps(data, ensure_ascii=False)
 
 
-def run(transport: str = "stdio", host: str = "127.0.0.1", port: int = 18792) -> None:
-    if transport == "stdio":
-        server.run("stdio")
-        return
+def _security(port: int):
     from mcp.server.transport_security import TransportSecuritySettings
 
     hosts = [f"{h}:{port}" for h in ("127.0.0.1", "localhost", "[::1]")]
-    security = TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts,
-                                         allowed_origins=[f"http://{h}" for h in hosts])
-    # One process for every agent session: jobs, parallax threads and the Flow pace state are shared.
-    server.run("streamable-http", host=host, port=port, transport_security=security, session_idle_timeout=3600)
+    return TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts,
+                                     allowed_origins=[f"http://{h}" for h in hosts])
+
+
+def http_app(port: int, with_gflow: bool = True):
+    """One ASGI app: gemflow on /mcp and the shared gflow tools on /gflow/mcp (one gflow process for every session)."""
+    import contextlib
+
+    from starlette.applications import Starlette
+
+    security = _security(port)
+    kw = dict(transport_security=security, session_idle_timeout=3600)
+    bridge = gflow_bridge() if with_gflow else None
+    if bridge is not None:
+        only = gflow_only_server(bridge)
+    main_app = server.streamable_http_app(streamable_http_path="/mcp", **kw)
+    apps = [main_app]
+    if with_gflow:
+        apps.append(only.streamable_http_app(streamable_http_path="/gflow/mcp", **kw))
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app):
+        async with contextlib.AsyncExitStack() as stack:
+            for a in apps:
+                await stack.enter_async_context(a.router.lifespan_context(a))
+            try:
+                yield
+            finally:
+                if bridge is not None:
+                    bridge.close()
+
+    routes = [r for a in apps for r in a.routes]
+    return Starlette(routes=routes, lifespan=lifespan)
+
+
+def run(transport: str = "stdio", host: str = "127.0.0.1", port: int = 18792, with_gflow: bool = True) -> None:
+    if transport == "stdio":
+        server.run("stdio")
+        return
+    import uvicorn
+
+    # One process for every agent session: jobs, parallax threads, the Flow pace state and one gflow MCP are shared.
+    uvicorn.run(http_app(port, with_gflow), host=host, port=port, log_level="warning")

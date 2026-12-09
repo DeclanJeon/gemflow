@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2 — 2026-12-09
+- HTTP mode shares ONE `gflow mcp run` process for every agent session and re-exports its tools on `/gflow/mcp`
+  (same 35 tool names). Restarts the upstream after a crash and after a gflow upgrade (between calls). `--no-gflow` turns it off.
+
 ## 0.2.1 — 2026-12-09
 - `gemflow mcp --transport http [--host 127.0.0.1] [--port 18792]`: one shared streamable-HTTP MCP server for every agent
   session (loopback only, DNS-rebinding protection). README documents a systemd user unit.
