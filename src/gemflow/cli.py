@@ -135,6 +135,36 @@ def image(prompt, refs, aspect, count, pro, model, thinking, transparent, projec
 
 
 @main.command()
+@click.argument("image")
+@click.option("--layers", type=click.IntRange(2, 8), default=None, help="레이어 수(배경 포함). 생략하면 Flow가 정함")
+@click.option("--prompt", default=None, help='나눌 방식 지시. 예: "하늘, 산, 집, 사람으로 나눠줘"')
+@click.option("--account", default=None)
+@click.option("--out", "out_dir", type=click.Path(file_okay=False), default=None, help="저장 폴더 (기본: 출력폴더/extract/날짜)")
+@click.option("--json", "as_json", is_flag=True)
+def extract(image, layers, prompt, account, out_dir, as_json):
+    """이미지 레이어 분리 (Flow 도구 'Image Extract', Nano Banana 3): 배경판 + 투명 레이어 PNG.
+
+    IMAGE는 로컬 이미지 파일 또는 Flow 미디어 UUID. 결과 폴더에 00_background.png, 01_layer.png…, preview.png,
+    layers.json이 생긴다. Flow 화면이 잠깐 열린다(로그인된 gemflow 프로필).
+    """
+    try:
+        res = _service().extract(image, prompt=prompt, layers=layers, account=account, out_dir=out_dir)
+    except ValueError as e:
+        raise click.UsageError(str(e)) from None
+    if as_json:
+        click.echo(json.dumps(res, ensure_ascii=False, indent=2))
+    elif res["status"] == "succeeded":
+        click.echo(f"레이어 {len(res['files'])}장 → {res.get('folder', Path(res['files'][0]).parent)}")
+        for f in res["files"]:
+            click.echo(f"  {f}")
+        click.echo(f"  미리보기: {res['preview']}")
+    else:
+        click.echo("실패: " + res["detail"], err=True)
+    if res["status"] != "succeeded":
+        raise SystemExit(1)
+
+
+@main.command()
 @click.argument("media_id")
 @click.option("--scale", type=click.Choice(["2k", "4k"]), default="2k", help="4k는 Flow Ultra 요금제만")
 @click.option("--account", default=None)

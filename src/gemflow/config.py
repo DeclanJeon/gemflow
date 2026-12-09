@@ -64,7 +64,11 @@ class Settings:
     # Seconds to keep between two Flow submissions on the same account (random in [lo, hi]). Closely spaced
     # bursts are what triggered Flow's PUBLIC_ERROR_UNUSUAL_ACTIVITY refusals.
     flow_submit_gap_s: tuple[float, float] = (30.0, 60.0)
-    flow_headed_retry: bool = True  # an image that hit a UI selector drift is retried once in a visible browser
+    flow_headed_retry: bool = True
+    # Flow Tools: "Image Extract" (Nano Banana 3 layer decomposition) template id, and the project to open tools in
+    # ("" = the first project on flow.google.com).
+    flow_image_extract_tool: str = "619edd60-ed09-4302-a567-2acbd7a59006"
+    flow_tools_project: str = ""  # an image that hit a UI selector drift is retried once in a visible browser
     flow_image_model: str = "nano3"  # Nano Banana 3 (gflow alias); "latest" = newest non-lite in gflow's catalog
     # Gemini web model mode used for generation ("" = leave whatever the account has). The mode is saved on the
     # account, and e.g. "심층 분석 (Neon)" cannot call the music/video tools, so we pin one and restore the old one.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+from pathlib import Path
 
 from gemflow import paths
 from gemflow.config import Settings
@@ -134,6 +135,34 @@ class Service:
         return JobResult(job["id"], status, code, files=json.loads(job["files"] or "[]"), text=job["text"],
                          route=job["route"], detail=detail, approval=approval,
                          attempts=self.store.attempts(job["id"]))
+
+    def extract(self, image: str, prompt: str | None = None, layers: int | None = None, account: str | None = None,
+                out_dir: str | None = None, pacer=None) -> dict:
+        """Flow Image Extract: split one image into a background plate + transparent layers (Nano Banana 3)."""
+        from datetime import datetime
+
+        from gemflow import extract as ex
+        from gemflow.gate import GateBusy, job_gate
+
+        acct = account or (self.settings.accounts[0] if self.settings.accounts else None)
+        if acct is None:
+            raise NoAccountsError(NO_ACCOUNTS_HINT)
+        folder = paths.ensure(Path(out_dir).expanduser() if out_dir else
+                              self.settings.output_dir / "extract" / datetime.now().astimezone().strftime("%Y-%m-%d"))
+        if pacer is None:
+            from gemflow.providers.flow import flow_pace as pacer
+        try:
+            ex.decompose_prompt(prompt, layers)
+            if not ex._UUID.match(image) and not Path(image).expanduser().is_file():
+                raise ex.ExtractError(f"이미지를 찾을 수 없음: {image}")
+            with job_gate(self.settings.gate_wait_s):
+                pacer(acct, *self.settings.flow_submit_gap_s)
+                with ex.AppletSession(self.settings, acct) as applet:
+                    res = ex.extract(applet, image, folder, prompt=prompt, layers=layers, fetch=ex._fetch)
+        except (ex.ExtractError, ValueError, GateBusy) as e:
+            return {"status": "failed", "detail": str(e)}
+        res["route"] = f"flow:{acct}"
+        return res
 
     def upscale(self, media_id: str, scale: str = "2k", account: str | None = None,
                 project: str | None = None) -> dict:

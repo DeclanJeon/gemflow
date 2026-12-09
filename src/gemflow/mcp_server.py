@@ -161,6 +161,18 @@ async def gemflow_image(prompt: str, refs: list[str] | None = None, aspect: str 
                                     characters=tuple(characters or ()), transparent=transparent), via, account)
 
 
+@server.tool(description="이미지 레이어 분리(Flow 도구 'Image Extract', Nano Banana 3). image는 로컬 이미지 경로 또는 Flow 미디어 "
+             "UUID. 결과: 배경판(00_background.png, 불투명) + 투명 레이어 PNG(뒤→앞, 같은 캔버스 크기), preview.png, layers.json. "
+             "layers(2~8)로 개수를, prompt로 나눌 요소를 지정할 수 있다. 1~2분 걸린다.")
+async def gemflow_image_extract(image: str, layers: int | None = None, prompt: str | None = None,
+                                account: str | None = None) -> str:
+    try:
+        res = await asyncio.to_thread(_service().extract, image, prompt, layers, account)
+    except ValueError as e:
+        res = {"status": "error", "detail": str(e)}
+    return json.dumps(res, ensure_ascii=False)
+
+
 @server.tool(description="Flow가 만든 이미지를 2K/4K로 업스케일. media_id는 gemflow_image 결과 파일 옆 .json의 meta.media_ids. "
              "4k는 Flow Ultra 요금제만.")
 async def gemflow_image_upscale(media_id: str, scale: Literal["2k", "4k"] = "2k", account: str | None = None,

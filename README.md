@@ -4,12 +4,12 @@
 
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-346%20passed-3fb950?logo=pytest&logoColor=white">
+  <img alt="tests" src="https://img.shields.io/badge/tests-357%20passed-3fb950?logo=pytest&logoColor=white">
   <img alt="Gemini" src="https://img.shields.io/badge/Gemini-subscription--first-8E75B2?logo=googlegemini&logoColor=white">
   <img alt="Google Flow" src="https://img.shields.io/badge/Google%20Flow-via%20gflow-ff8a3d">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-stdio-7c5cff">
   <img alt="platform" src="https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black">
-  <img alt="status" src="https://img.shields.io/badge/status-v0.2.2-d946ef">
+  <img alt="status" src="https://img.shields.io/badge/status-v0.3.0-d946ef">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-3fb950">
 </p>
 
@@ -62,6 +62,19 @@
 ### 🎬 영상 (Flow)
 
 <p align="center"><img src="docs/assets/screens/03-flow-video.png" alt="gemflow video" width="92%"></p>
+
+### 🧩 이미지 레이어 분리 (Image Extract)
+
+```bash
+gemflow extract poster.png --layers 4          # 로컬 이미지 (또는 Flow 미디어 UUID)
+```
+
+<p align="center"><img src="docs/assets/samples/extract-layers.jpg" alt="배경판과 투명 레이어 3장, 맨 오른쪽은 겹친 결과" width="760"></p>
+
+- Flow의 Nano Banana 3 도구 **Image Extract**를 그대로 호출합니다. 결과 폴더(`<출력폴더>/extract/<날짜>/`)에 `00_background.png`(불투명 배경판), `01_layer.png`…(같은 캔버스 크기의 투명 PNG, 뒤→앞), 겹친 `preview.png`, 미디어 ID·알파 검사가 든 `layers.json`이 생깁니다.
+- `--layers 2~8`로 개수를, `--prompt`로 나눌 요소를 정할 수 있고, 생략하면 Flow가 정합니다. 1~2분 걸립니다.
+- 방식: 도구는 Flow 화면 안의 앱(applet)이라 gflow 명령이 없습니다. gemflow가 **gflow 프로필**의 Chrome으로 Image Extract를 열고, 도구가 쓰는 `flow-sdk`(`Flow.upload` → `Flow.generate.imageLayers` → `Flow.media.getUrl`)를 앱 프레임 안에서 직접 호출합니다. gflow와 같은 프로필 잠금을 써서 동시에 돌지 않습니다.
+- 이 계정에서 Flow → 도구 → 템플릿에 **Image Extract**가 보여야 합니다(Nano Banana 3 도구는 계정별 순차 제공). 템플릿 ID가 바뀌면 `flow_image_extract_tool`로 지정합니다. 패럴랙스의 레이어를 "한 장 생성 → 분리"로 만들 때도 쓸 수 있습니다.
 
 ### 📚 NotebookLM 만들기
 
@@ -204,6 +217,7 @@ gemflow image "노란 고무 오리" --aspect 1:1 -n 2 [--ref a.png|<Flow 미디
 #   Nano Banana 3 (기본): --thinking low|medium|high  --transparent(투명 배경 RGBA PNG, 알파 검사)
 #   --project <Flow 프로젝트>  --character <저장 캐릭터 ID>  프롬프트에 @이름 (참조는 최대 14장)
 gemflow upscale <media_id> --scale 2k|4k   # Flow가 만든 이미지 업스케일 (media_id = 결과 .json의 meta.media_ids)
+gemflow extract photo.png [--layers 4] [--prompt "하늘, 산, 집, 사람으로 나눠줘"]   # 이미지 → 배경판 + 투명 레이어 PNG
 gemflow video "파도치는 해변 드론샷" --aspect 16:9 --duration 8 [--initial-frame f.png] [--model veo-lite]
 #   공통 옵션: --via flow|flow_music|gemini_web|api   --account NAME   --json
 
@@ -351,7 +365,7 @@ flowchart TD
 
 ```bash
 uv sync
-uv run pytest -q                              # 346 tests (실제 브라우저·유료 API는 쓰지 않음)
+uv run pytest -q                              # 357 tests (실제 브라우저·유료 API는 쓰지 않음)
 uv run python scripts/make_readme_assets.py   # 이 문서의 배너·스크린샷 다시 만들기
 ```
 

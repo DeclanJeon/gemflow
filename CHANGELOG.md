@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 — 2026-12-10
+- `gemflow extract <image|media UUID> [--layers N] [--prompt …]`: Flow's Nano Banana 3 **Image Extract** tool — background plate +
+  transparent layer PNGs (+ stacked preview, `layers.json` with media ids and alpha report). Drives the tool's in-page
+  `flow-sdk` (`Flow.generate.imageLayers`) from the gflow Chrome profile under gflow's own profile lease. MCP: `gemflow_image_extract`.
+- Settings `flow_image_extract_tool`, `flow_tools_project`.
+
 ## 0.2.2 — 2026-12-09
 - HTTP mode shares ONE `gflow mcp run` process for every agent session and re-exports its tools on `/gflow/mcp`
   (same 35 tool names). Restarts the upstream after a crash and after a gflow upgrade (between calls). `--no-gflow` turns it off.
