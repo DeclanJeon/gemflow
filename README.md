@@ -4,12 +4,12 @@
 
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-337%20passed-3fb950?logo=pytest&logoColor=white">
+  <img alt="tests" src="https://img.shields.io/badge/tests-339%20passed-3fb950?logo=pytest&logoColor=white">
   <img alt="Gemini" src="https://img.shields.io/badge/Gemini-subscription--first-8E75B2?logo=googlegemini&logoColor=white">
   <img alt="Google Flow" src="https://img.shields.io/badge/Google%20Flow-via%20gflow-ff8a3d">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-stdio-7c5cff">
   <img alt="platform" src="https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black">
-  <img alt="status" src="https://img.shields.io/badge/status-v0.2-d946ef">
+  <img alt="status" src="https://img.shields.io/badge/status-v0.2.1-d946ef">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-3fb950">
 </p>
 
@@ -252,6 +252,23 @@ pi, Claude Code 같은 MCP 클라이언트의 설정에 추가합니다.
 "gemflow": { "command": "/home/<you>/.local/bin/gemflow", "args": ["mcp"], "timeout": 300 }
 ```
 
+**중앙 서버 1개로 운영(권장)**: stdio 방식은 에이전트 세션마다 서버 프로세스가 하나씩 뜹니다. 세션이 많으면 HTTP로 한 번만 띄우고 모든 에이전트가 URL로 접속하세요. 작업 스레드·패럴랙스 빌드·Flow 제출 간격이 한 프로세스에서 공유되고, 세션을 닫아도 진행 중인 작업이 끊기지 않습니다.
+
+```ini
+# ~/.config/systemd/user/mcp-gemflow.service  →  systemctl --user enable --now mcp-gemflow
+[Service]
+ExecStart=%h/.local/bin/gemflow mcp --transport http --host 127.0.0.1 --port 18792
+Restart=on-failure
+[Install]
+WantedBy=default.target
+```
+
+```json
+"gemflow": { "url": "http://127.0.0.1:18792/mcp", "timeout": 300 }
+```
+
+루프백 주소에만 바인딩하고, Host/Origin이 다른 요청(DNS 리바인딩)은 거부합니다(421/403).
+
 - 도구: `gemflow_music|image|video|image_upscale|approve|job|retry|quota|usage|spend`, NotebookLM `gemflow_make|studio_job|studio_list`, 패럴랙스 `gemflow_parallax_plan|build|status`.
 - 생성 도구는 결과가 나올 때까지 최대 150초 기다립니다. 그 안에 끝나지 않으면 `status: running`과 `job_id`를 돌려주므로, `gemflow_job`으로 이어서 확인하면 됩니다.
 - 같은 요청이 이미 진행 중이면 새로 만들지 않고 기존 `job_id`를 돌려줍니다(한도 중복 소모 방지).
@@ -328,7 +345,7 @@ flowchart TD
 
 ```bash
 uv sync
-uv run pytest -q                              # 337 tests (실제 브라우저·유료 API는 쓰지 않음)
+uv run pytest -q                              # 339 tests (실제 브라우저·유료 API는 쓰지 않음)
 uv run python scripts/make_readme_assets.py   # 이 문서의 배너·스크린샷 다시 만들기
 ```
 

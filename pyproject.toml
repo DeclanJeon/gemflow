@@ -1,6 +1,6 @@
 [project]
 name = "gemflow"
-version = "0.2.0"
+version = "0.2.1"
 description = "Use Flow Music, Gemini web, and Google Flow subscription quota for music/image/video; image/video may use AI Studio API only with per-request approval."
 requires-python = ">=3.12"
 license = "MIT"

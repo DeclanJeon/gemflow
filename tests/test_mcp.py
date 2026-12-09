@@ -38,3 +38,28 @@ def test_image_success(tmp_path, monkeypatch):
     monkeypatch.setattr(mcp_server, "_svc", svc)
     r = call("gemflow_image", {"prompt": "cat", "count": 2, "via": "flow"})
     assert r["status"] == "succeeded" and r["files"]
+
+
+def test_mcp_cli_chooses_transport(monkeypatch):
+    from click.testing import CliRunner
+
+    from gemflow import cli, mcp_server
+
+    seen = []
+    monkeypatch.setattr(mcp_server, "run", lambda transport="stdio", host="127.0.0.1", port=18792: seen.append((transport, host, port)))
+    assert CliRunner().invoke(cli.main, ["mcp"]).exit_code == 0
+    assert CliRunner().invoke(cli.main, ["mcp", "--transport", "http", "--port", "18999"]).exit_code == 0
+    assert seen == [("stdio", "127.0.0.1", 18792), ("http", "127.0.0.1", 18999)]
+    assert CliRunner().invoke(cli.main, ["mcp", "--transport", "http", "--host", "0.0.0.0"]).exit_code != 0  # loopback only
+
+
+def test_mcp_run_http_uses_streamable_http_on_loopback(monkeypatch):
+    from gemflow import mcp_server
+
+    calls = []
+    monkeypatch.setattr(mcp_server.server, "run", lambda transport, **kw: calls.append((transport, kw)))
+    mcp_server.run("http", "127.0.0.1", 18792)
+    transport, kw = calls[0]
+    assert transport == "streamable-http" and kw["host"] == "127.0.0.1" and kw["port"] == 18792
+    assert kw["transport_security"].enable_dns_rebinding_protection is True
+    assert "127.0.0.1:18792" in kw["transport_security"].allowed_hosts

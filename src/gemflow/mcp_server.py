@@ -243,5 +243,14 @@ async def gemflow_parallax_status(out_dir: str) -> str:
     return json.dumps(data, ensure_ascii=False)
 
 
-def run() -> None:
-    server.run("stdio")
+def run(transport: str = "stdio", host: str = "127.0.0.1", port: int = 18792) -> None:
+    if transport == "stdio":
+        server.run("stdio")
+        return
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    hosts = [f"{h}:{port}" for h in ("127.0.0.1", "localhost", "[::1]")]
+    security = TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts,
+                                         allowed_origins=[f"http://{h}" for h in hosts])
+    # One process for every agent session: jobs, parallax threads and the Flow pace state are shared.
+    server.run("streamable-http", host=host, port=port, transport_security=security, session_idle_timeout=3600)

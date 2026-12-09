@@ -505,11 +505,17 @@ def flowmusic_doctor(account, as_json):
 
 
 @main.command()
-def mcp():
-    """stdio MCP 서버."""
-    from gemflow.mcp_server import run
+@click.option("--transport", type=click.Choice(["stdio", "http"]), default="stdio",
+              help="stdio(세션마다 1개, 기본) | http(시스템에 1개만 띄우고 모든 에이전트가 URL로 접속)")
+@click.option("--host", default="127.0.0.1", help="http 바인딩 주소 (루프백만 허용)")
+@click.option("--port", default=18792, type=int, help="http 포트")
+def mcp(transport, host, port):
+    """MCP 서버. 중앙 1개 운영: `gemflow mcp --transport http` (systemd 사용자 서비스 권장)."""
+    from gemflow import mcp_server
 
-    run()
+    if transport == "http" and host not in ("127.0.0.1", "localhost", "::1"):
+        raise click.UsageError("http는 루프백 주소(127.0.0.1/localhost/::1)에만 바인딩합니다")
+    mcp_server.run(transport, host, port)
 
 
 def _updater():

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 — 2026-12-09
+- `gemflow mcp --transport http [--host 127.0.0.1] [--port 18792]`: one shared streamable-HTTP MCP server for every agent
+  session (loopback only, DNS-rebinding protection). README documents a systemd user unit.
+
 ## 0.2.0 — 2026-12-09
 
 ### Breaking
