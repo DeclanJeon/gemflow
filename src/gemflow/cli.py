@@ -145,7 +145,7 @@ def extract(image, layers, prompt, account, out_dir, as_json):
     """이미지 레이어 분리 (Flow 도구 'Image Extract', Nano Banana 3): 배경판 + 투명 레이어 PNG.
 
     IMAGE는 로컬 이미지 파일 또는 Flow 미디어 UUID. 결과 폴더에 00_background.png, 01_layer.png…, preview.png,
-    layers.json이 생긴다. Flow 화면이 잠깐 열린다(로그인된 gemflow 프로필).
+    layers.json이 생긴다. Flow 화면이 잠깐 열린다(gflow 프로필의 Chrome).
     """
     try:
         res = _service().extract(image, prompt=prompt, layers=layers, account=account, out_dir=out_dir)

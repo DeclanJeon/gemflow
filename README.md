@@ -19,6 +19,8 @@
 </p>
 
 <p align="center">
+  <a href="docs/GUIDE.md"><b>📘 사용 가이드</b></a> ·
+  <a href="#-이번-업데이트-v030">이번 업데이트</a> ·
   <a href="#-한눈에-보기">한눈에 보기</a> ·
   <a href="#-이렇게-쓴다">이렇게 쓴다</a> ·
   <a href="#-처리-순서">처리 순서</a> ·
@@ -30,6 +32,19 @@
 
 ---
 
+## 🆕 이번 업데이트 (v0.3.0)
+
+> 자세한 사용법은 **[📘 사용 가이드](docs/GUIDE.md)**, 전체 변경 내역은 [CHANGELOG](CHANGELOG.md).
+
+| 버전 | 내용 |
+|---|---|
+| **0.3.0** | `gemflow extract` — Flow **Image Extract**(Nano Banana 3)로 이미지를 배경판 + 투명 레이어로 분리 · MCP `gemflow_image_extract` |
+| 0.2.2 | gflow MCP 프로세스도 **하나만** 공유(`/gflow/mcp`) · 죽으면/업데이트되면 자동 재시작 |
+| 0.2.1 | `gemflow mcp --transport http` — 에이전트 세션이 몇 개든 MCP 서버 **1개**로 운영(루프백 전용, DNS 리바인딩 방지) |
+| 0.2.0 | 계정 **차단 저장 제거**(거절은 그 작업만 실패 + 대기 안내) · 이미지·영상 **Flow 전용** · 기본 **Nano Banana 3** · `--transparent`·`--thinking`·`--project`·`--character`·UUID 참조 · `upscale` · `make`(NotebookLM) · `parallax` |
+
+**0.1.x에서 올라올 때**: `gemflow unblock`이 없어졌고(차단을 저장하지 않음), 이미지·영상은 Gemini 웹으로 넘어가지 않습니다. 설정 파일을 직접 고쳤다면 `[order]`를 확인하세요.
+
 ## ✨ 한눈에 보기
 
 | | |
@@ -38,10 +53,11 @@
 | 🖼️ **이미지** | **Flow 전용, 기본 모델 Nano Banana 3.** 투명 배경(`--transparent`, 알파 검사), 사고 수준, 참조 최대 14장, 저장 캐릭터(`@이름`), 2K/4K 업스케일(`gemflow upscale`)을 지원합니다. |
 | 🎬 **영상** | **Flow 전용**(Omni 1.2 Flash). 시작 프레임(`--initial-frame`)과 참조 이미지(r2v)도 지원합니다. |
 | 📚 **NotebookLM** | `gemflow make "이 소재로 흑백만화 만들어줘"` 한 문장으로 만화·팟캐스트·영상 개요·슬라이드·인포그래픽·보고서·퀴즈·플래시카드·마인드맵·데이터 표를 만듭니다(중단돼도 이어서 진행). |
+| 🧩 **레이어 분리** | `gemflow extract`가 이미지를 배경판 + 투명 레이어 PNG로 나눕니다(Flow Image Extract, Nano Banana 3). |
 | 🌄 **패럴랙스 사이트** | `gemflow parallax`가 Flow의 투명 레이어(배경·중경·전경)로 스크롤 연동 2.5D 사이트를 만듭니다. API 키·비용 승인이 필요 없습니다. |
 | 🛡️ **비용 승인 게이트** | 유료 API 호출은 **요청 1건당 승인 1건, 호출 1회**입니다. 비대화형이면 호출하지 않고 승인 요청만 냅니다. |
 | 👥 **여러 계정, 우선순위 순서** | 등록한 계정의 구독 경로를 첫 계정부터 모두 쓴 뒤 다음 계정으로 넘어갑니다. 계정 이름은 코드에 박혀 있지 않습니다. |
-| 🔌 **CLI + MCP** | 사람은 `gemflow`로, 에이전트는 MCP 도구로 씁니다(생성·승인·작업·NotebookLM·패럴랙스). |
+| 🔌 **CLI + MCP** | 사람은 `gemflow`로, 에이전트는 MCP 도구로 씁니다(생성·승인·작업·레이어 분리·NotebookLM·패럴랙스). 세션이 많으면 HTTP **중앙 서버 1개**로 운영합니다. |
 | 🔄 **gflow 자동 업데이트** | GitHub에 새 릴리스가 나오면 설치하고 점검합니다. 실패하면 이전 버전으로 되돌립니다. |
 | 📊 **사용량·비용 기록** | 구독 사용 건수, Flow 크레딧, API 달러를 모두 남깁니다. |
 
@@ -289,7 +305,7 @@ WantedBy=default.target
 "gflow": { "url": "http://127.0.0.1:18792/gflow/mcp", "timeout": 1800 }
 ```
 
-- 도구: `gemflow_music|image|video|image_upscale|approve|job|retry|quota|usage|spend`, NotebookLM `gemflow_make|studio_job|studio_list`, 패럴랙스 `gemflow_parallax_plan|build|status`.
+- 도구: `gemflow_music|image|video|image_upscale|image_extract|approve|job|retry|quota|usage|spend`, NotebookLM `gemflow_make|studio_job|studio_list`, 패럴랙스 `gemflow_parallax_plan|build|status`.
 - 생성 도구는 결과가 나올 때까지 최대 150초 기다립니다. 그 안에 끝나지 않으면 `status: running`과 `job_id`를 돌려주므로, `gemflow_job`으로 이어서 확인하면 됩니다.
 - 같은 요청이 이미 진행 중이면 새로 만들지 않고 기존 `job_id`를 돌려줍니다(한도 중복 소모 방지).
 - 클라이언트 연결이 끊겨도 진행 중인 생성은 끝까지 진행되고 결과는 DB와 파일에 남습니다.
@@ -369,6 +385,7 @@ uv run pytest -q                              # 357 tests (실제 브라우저·
 uv run python scripts/make_readme_assets.py   # 이 문서의 배너·스크린샷 다시 만들기
 ```
 
+- 사용 가이드: [`docs/GUIDE.md`](docs/GUIDE.md) · 이번 작업 지시서: [`docs/WORK-ORDER-2026-12-09.md`](docs/WORK-ORDER-2026-12-09.md)
 - 설계: [`docs/superpowers/specs/2026-12-02-gemflow-design.md`](docs/superpowers/specs/2026-12-02-gemflow-design.md)
 - 구현 계획: [`docs/superpowers/plans/2026-12-02-gemflow.md`](docs/superpowers/plans/2026-12-02-gemflow.md)
 - Gemini 웹 화면 정찰 기록: [`docs/gemini-web-recon.md`](docs/gemini-web-recon.md)
@@ -380,6 +397,7 @@ src/gemflow/
 ├── notebook.py      NotebookLM(nlm) 파이프라인: 의도 판정 · 단계 저장/재개 · 흑백 PDF 변환
 ├── parallax.py      Flow 투명 레이어 → WebP → 스크롤 패럴랙스 사이트
 ├── alpha.py         투명 PNG 알파 검사
+├── extract.py       Flow Image Extract(레이어 분리): 앱 SDK 호출 · 레이어 저장
 ├── providers/
 │   ├── gemini_web/  Playwright(시스템 Chrome) · selectors.toml · 상태 판별
 │   ├── flow_music/  Flow Music UI 자동화 · recon 계약 · 상태 판별
