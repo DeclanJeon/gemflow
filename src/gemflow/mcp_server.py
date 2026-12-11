@@ -293,7 +293,7 @@ async def gemflow_eval_plan(suite: dict) -> str:
 @server.tool(description="생성 품질 회귀 eval을 실행한다. 기본은 dry-run. execute=true일 때만 실제 생성하며 "
              "needs_approval은 자동 승인하지 않고 held로 기록한다. artifacts를 주면 기존 파일만 재채점한다.")
 async def gemflow_eval_run(suite: dict, out_dir: str, execute: bool = False, artifacts: str | None = None,
-                           account: str | None = None) -> str:
+                           account: str | None = None, judge: bool = False, judge_model: str | None = None) -> str:
     from pathlib import Path
 
     from gemflow import evaluate as ev
@@ -303,8 +303,9 @@ async def gemflow_eval_run(suite: dict, out_dir: str, execute: bool = False, art
         if execute and artifacts:
             raise ValueError("execute와 artifacts는 동시에 사용할 수 없음")
         submitter = ev.service_submitter(_service_obj(), account) if execute else None
+        judge_obj = ev.configured_judge(s, enabled=judge, model=judge_model)
         report = await asyncio.to_thread(ev.run_suite, s, Path(out_dir), submitter, execute,
-                                         Path(artifacts) if artifacts else None)
+                                         Path(artifacts) if artifacts else None, judge_obj)
     except ValueError as e:
         return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
     return json.dumps(report, ensure_ascii=False)

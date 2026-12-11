@@ -70,6 +70,74 @@ def test_cli_eval_artifacts_mode(tmp_path):
     assert r.exit_code == 0 and json.loads(r.output)["summary"]["pass"] == 1
 
 
+def test_cli_eval_judge_flag_uses_opted_in_judge(tmp_path, monkeypatch):
+    import gemflow.judge as judge_mod
+
+    class FakeJudge:
+        def __init__(self, config):
+            self.config = config
+
+        def evaluate(self, *, kind, files, prompt, expect):
+            return {"status": "pass", "score": 0.9, "passed": True, "rationale": "ok", "model": self.config.model}
+
+    monkeypatch.setattr(judge_mod, "GeminiJudge", FakeJudge)
+    f = suite_file(tmp_path)
+    target = tmp_path / "artifacts" / "img" / "base"
+    target.mkdir(parents=True)
+    Image.new("RGB", (8, 8)).save(target / "img.png")
+    r = CliRunner().invoke(cli.main, ["eval", "run", str(f), "--out", str(tmp_path / "eval"),
+                                      "--artifacts", str(tmp_path / "artifacts"), "--judge",
+                                      "--judge-model", "gemini-test", "--json"])
+    assert r.exit_code == 0, r.output
+    report = json.loads(r.output)
+    assert report["judge"]["status"] == "enabled"
+    assert report["rows"][0]["judge"]["model"] == "gemini-test"
+
+
+def test_cli_eval_suite_enabled_judge_runs_without_cli_flag(tmp_path, monkeypatch):
+    import gemflow.judge as judge_mod
+
+    class FakeJudge:
+        def __init__(self, config):
+            self.config = config
+
+        def evaluate(self, *, kind, files, prompt, expect):
+            return {"status": "pass", "score": 0.9, "passed": True, "rationale": "ok", "model": self.config.model}
+
+    monkeypatch.setattr(judge_mod, "GeminiJudge", FakeJudge)
+    data = json.loads(suite_file(tmp_path).read_text())
+    data["judge"] = {"enabled": True, "model": "suite-model"}
+    f = tmp_path / "suite-judge.json"
+    f.write_text(json.dumps(data))
+    target = tmp_path / "artifacts" / "img" / "base"
+    target.mkdir(parents=True)
+    Image.new("RGB", (8, 8)).save(target / "img.png")
+    r = CliRunner().invoke(cli.main, ["eval", "run", str(f), "--out", str(tmp_path / "eval"),
+                                      "--artifacts", str(tmp_path / "artifacts"), "--json"])
+    assert r.exit_code == 0, r.output
+    assert json.loads(r.output)["rows"][0]["judge"]["model"] == "suite-model"
+
+
+def test_mcp_eval_judge_arguments_are_forwarded(tmp_path, monkeypatch):
+    import gemflow.judge as judge_mod
+
+    class FakeJudge:
+        def __init__(self, config):
+            self.config = config
+
+        def evaluate(self, *, kind, files, prompt, expect):
+            return {"status": "pass", "score": 0.9, "passed": True, "rationale": "ok", "model": self.config.model}
+
+    monkeypatch.setattr(judge_mod, "GeminiJudge", FakeJudge)
+    suite = json.loads(suite_file(tmp_path).read_text())
+    target = tmp_path / "artifacts" / "img" / "base"
+    target.mkdir(parents=True)
+    Image.new("RGB", (8, 8)).save(target / "img.png")
+    run = json.loads(asyncio.run(mcp_server.gemflow_eval_run(
+        suite, str(tmp_path / "eval"), artifacts=str(tmp_path / "artifacts"), judge=True, judge_model="mcp-model")))
+    assert run["rows"][0]["judge"]["model"] == "mcp-model"
+
+
 def test_cli_campaign_plan_and_build_dry_run_do_not_touch_service(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "_service", lambda: (_ for _ in ()).throw(AssertionError("service touched")))
     spec = tmp_path / "campaign.json"

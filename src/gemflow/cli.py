@@ -494,8 +494,10 @@ def eval_plan(suite_file, as_json):
 @click.option("--artifacts", type=click.Path(file_okay=False, exists=True), default=None,
               help="새로 만들지 않고 artifacts/case/variant 아래 파일만 재채점")
 @click.option("--account", default=None)
+@click.option("--judge", "use_judge", is_flag=True, help="metered Gemini multimodal judge를 켬 (명시적 opt-in)")
+@click.option("--judge-model", default=None, help="judge 모델 ID (기본: suite 또는 gemini-3.8-flash)")
 @click.option("--json", "as_json", is_flag=True)
-def eval_run(suite_file, out_dir, execute, artifacts, account, as_json):
+def eval_run(suite_file, out_dir, execute, artifacts, account, use_judge, judge_model, as_json):
     """eval 실행. 기본은 dry-run, --execute 또는 --artifacts를 명시해야 채점한다."""
     from gemflow import evaluate as ev
 
@@ -503,8 +505,9 @@ def eval_run(suite_file, out_dir, execute, artifacts, account, as_json):
         raise click.UsageError("--execute와 --artifacts는 동시에 사용할 수 없음")
     suite = _eval_suite(suite_file)
     submitter = ev.service_submitter(_service(), account) if execute else None
+    judge = ev.configured_judge(suite, enabled=use_judge, model=judge_model)
     report = ev.run_suite(suite, Path(out_dir), submitter=submitter, execute=execute,
-                          artifacts=Path(artifacts) if artifacts else None)
+                          artifacts=Path(artifacts) if artifacts else None, judge=judge)
     if as_json:
         click.echo(json.dumps(report, ensure_ascii=False, indent=2))
     else:

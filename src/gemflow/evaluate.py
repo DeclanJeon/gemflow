@@ -14,6 +14,7 @@ from typing import Protocol, runtime_checkable
 from gemflow.alpha import report as alpha_report
 from gemflow.artifacts import copy_sidecar, load_sidecar, sidecar_path
 from gemflow.domain import KINDS, GenRequest
+from gemflow.judge import JudgeConfig
 
 _SAFE = re.compile(r"^[A-Za-z0-9_-]+$")
 REQUEST_FIELDS = {
@@ -59,6 +60,7 @@ class EvalSuite:
     name: str
     cases: list[EvalCase]
     variants: list[EvalVariant]
+    judge: JudgeConfig = field(default_factory=JudgeConfig)
 
     @classmethod
     def from_dict(cls, d: dict) -> EvalSuite:
@@ -81,10 +83,11 @@ class EvalSuite:
                 merged = {**c.request, **v.request}
                 _check_request_keys(merged)
                 GenRequest(kind=c.kind, prompt=c.prompt, **merged).validate()
-        return cls(name=name, cases=cases, variants=variants)
+        return cls(name=name, cases=cases, variants=variants, judge=JudgeConfig.from_mapping(d.get("judge")))
 
     def to_dict(self) -> dict:
-        return {"name": self.name, "cases": [asdict(c) for c in self.cases], "variants": [asdict(v) for v in self.variants]}
+        return {"name": self.name, "cases": [asdict(c) for c in self.cases], "variants": [asdict(v) for v in self.variants],
+                "judge": self.judge.to_dict()}
 
 
 def _safe_id(value: object, label: str) -> str:
@@ -387,8 +390,28 @@ def _write_reports(out_dir: Path, data: dict) -> None:
     (out_dir / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def _apply_judge(res: dict, judge, *, kind: str, files: list[Path], prompt: str, expect: dict) -> dict:
+    if judge is None or not files or res.get("status") in {"fail", "held", "planned"}:
+        return res
+    judged = judge.evaluate(kind=kind, files=files, prompt=prompt, expect=expect)
+    out = dict(res)
+    out["judge"] = judged
+    checks = list(out.get("checks") or [])
+    if judged.get("status") in {"pass", "fail"}:
+        detail = judged.get("rationale") or judged.get("detail") or ""
+        checks.append(_check("judge", judged["status"], detail, score=judged.get("score"),
+                             passed=judged.get("passed"), model=judged.get("model")))
+        if judged["status"] == "fail":
+            out["status"] = "fail"
+    elif judged.get("status") in {"error", "skipped", "not_configured"}:
+        checks.append(_check("judge", "skipped", judged.get("detail") or judged.get("status"),
+                             model=judged.get("model")))
+    out["checks"] = checks
+    return out
+
+
 def run_suite(suite: EvalSuite, out_dir: Path, submitter=None, execute: bool = False,
-              artifacts: Path | None = None) -> dict:
+              artifacts: Path | None = None, judge=None) -> dict:
     out_dir = Path(out_dir)
     rows: list[dict] = []
     mode = "artifacts" if artifacts is not None else "execute" if execute else "dry-run"
@@ -406,6 +429,7 @@ def run_suite(suite: EvalSuite, out_dir: Path, submitter=None, execute: bool = F
             root = Path(artifacts) / case.id / variant.name
             files = _artifact_files(root)
             res = evaluate_artifact(case.kind, files, case.expect, load_sidecar(files))
+            res = _apply_judge(res, judge, kind=case.kind, files=files, prompt=case.prompt, expect=case.expect)
             rows.append({**base, **res, "files": [str(f) for f in files],
                          "detail": _first_detail(res), "source": str(root)})
             continue
@@ -417,17 +441,32 @@ def run_suite(suite: EvalSuite, out_dir: Path, submitter=None, execute: bool = F
         files = _copy_outputs([str(f) for f in result.get("files") or []], out_dir / "cases" / case.id / variant.name)
         copied_paths = [Path(f) for f in files]
         res = evaluate_artifact(case.kind, copied_paths, case.expect, result.get("sidecar") or load_sidecar(copied_paths))
+        res = _apply_judge(res, judge, kind=case.kind, files=copied_paths, prompt=case.prompt, expect=case.expect)
         rows.append({**base, **res, "files": files, "detail": _first_detail(res),
                      "job_id": result.get("job_id"), "route": result.get("route")})
     summary: dict[str, int] = {"pass": 0, "fail": 0, "held": 0, "skipped": 0, "planned": 0}
     for row in rows:
         summary[row["status"]] = summary.get(row["status"], 0) + 1
     state = "done" if mode != "dry-run" else "dry-run"
-    data = {"suite": suite.name, "state": state, "mode": mode, "judge": "not_configured",
+    judge_meta = {"status": "enabled", "model": getattr(getattr(judge, "config", None), "model", getattr(judge, "model", "custom"))} if judge is not None else {"status": "not_configured"}
+    data = {"suite": suite.name, "state": state, "mode": mode, "judge": judge_meta,
             "created_at": datetime.now(UTC).isoformat(), "summary": summary, "rows": rows}
     _write_reports(out_dir, data)
     return data
 
+
+
+def configured_judge(suite: EvalSuite, enabled: bool = False, model: str | None = None):
+    """Construct the opt-in judge. Returns None unless the CLI/MCP or suite explicitly enables it."""
+    if not enabled and not suite.judge.enabled:
+        return None
+    data = suite.judge.to_dict()
+    data["enabled"] = True
+    if model:
+        data["model"] = model
+    from gemflow.judge import GeminiJudge
+
+    return GeminiJudge(JudgeConfig.from_mapping(data))
 
 
 def service_submitter(svc, account: str | None = None):
