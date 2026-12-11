@@ -1,6 +1,6 @@
 # 설계: 생성 오케스트레이션 확장 (Flow Music 고급 작업 · deterministic eval · campaign/site pipeline)
 
-작성 2026-12-11 · 상태: 승인 대기
+작성 2026-12-11 · 상태: 승인됨 · 첫 구현 반영
 
 ## 0. 결정 한 줄
 
@@ -132,7 +132,7 @@ gemflow eval run suite.json --artifacts existing-results/   # 이미 있는 결�
 
 공통:
 - 파일 존재, 크기 0 아님, 확장자, 개수
-- sidecar의 provider/billing/model/cost_status/route 유무
+- sidecar의 provider/billing/model/cost_status/route 유무(`expect.sidecar_required`/`expect.sidecar_keys`로 명시)
 
 이미지:
 - Pillow로 크기·모드 확인
