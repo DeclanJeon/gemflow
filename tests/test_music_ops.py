@@ -233,7 +233,8 @@ def test_music_video_template_must_be_explicit_and_known():
 
     assert select_video_template("Simple") == "Simple"
     assert select_video_template("simple lyric visual") == "Simple"
-    assert select_video_template("Modern Player") == "Modern Player"
+    assert select_video_template("Modern") == "Modern"
+    assert select_video_template("Player") == "Player"
     with pytest.raises(ValueError, match="template"):
         select_video_template("cyberpunk city")
 
@@ -277,3 +278,147 @@ def test_runtime_validated_operations_do_not_require_menu_items_in_cached_landin
     out = provider.operation(MusicOpRequest.from_values("music_video", "song-1", instruction="Simple", execute=True), "alice", tmp_path)
     assert isinstance(out, Success)
     assert calls == ["stems", "music_video"]
+
+
+def test_open_target_more_menu_uses_visible_song_menu_as_session_evidence(monkeypatch):
+    from gemflow.providers.flow_music import operations as ops
+
+    monkeypatch.setattr(ops, "_signed_in", lambda page: False)
+    monkeypatch.setattr(ops.time, "sleep", lambda _: None)
+    clicked = []
+
+    class Labels:
+        def evaluate_all(self, script):
+            return ["More options for Last Gift"]
+
+    class Button:
+        @property
+        def first(self):
+            return self
+
+        def click(self):
+            clicked.append(True)
+
+    class Page:
+        url = "https://www.flowmusic.app/library/songs"
+
+        def goto(self, *args, **kwargs):
+            return None
+
+        def locator(self, selector):
+            assert "More options for" in selector
+            return Labels()
+
+        def get_by_role(self, role, name):
+            assert role == "button" and name == "More options for Last Gift"
+            return Button()
+
+    label, error = ops._open_target_more_menu(Page(), "Last Gift")
+    assert error is None
+    assert label == "More options for Last Gift"
+    assert clicked == [True]
+
+
+def test_video_template_matches_live_normalized_card_text():
+    from gemflow.providers.flow_music.operations import template_card_matches
+
+    assert template_card_matches("Simple", "Simple")
+    assert template_card_matches("NEW\nMusic video", "Music video")
+    assert template_card_matches("YOUR HOOK\nMADE FOR FEEDS\n15s\n8s\n10 FREE / DAY\nSocial video", "Social video")
+    assert template_card_matches("Modern", "Modern")
+    assert template_card_matches("Player", "Player")
+    assert not template_card_matches("Player", "Modern")
+    assert not template_card_matches("NEW\nMusic video", "Social video")
+
+
+def test_music_video_server_failure_returns_nonretryable_transient(tmp_path, monkeypatch):
+    import contextlib
+
+    import playwright.sync_api as sync_api
+    from gemflow.domain import Transient
+    from gemflow.providers.flow_music import operations as ops
+
+    class Menu:
+        def count(self):
+            return 1
+
+        @property
+        def first(self):
+            return self
+
+        def click(self):
+            return None
+
+    class Card:
+        def inner_text(self):
+            return "Simple"
+
+        def click(self):
+            return None
+
+    class Cards:
+        def filter(self, **kwargs):
+            return self
+
+        def count(self):
+            return 1
+
+        def nth(self, index):
+            assert index == 0
+            return Card()
+
+    class Keyboard:
+        def press(self, key):
+            return None
+
+    class Page:
+        url = "https://www.flowmusic.app/song/4bf6e20f-8ea5-40e5-b8f7-3f8cda11f3af"
+        keyboard = Keyboard()
+
+        def on(self, *args, **kwargs):
+            return None
+
+        def get_by_role(self, *args, **kwargs):
+            return Menu()
+
+        def locator(self, selector):
+            assert selector == "div.cursor-pointer"
+            return Cards()
+
+        def evaluate(self, *args, **kwargs):
+            return "Failed to generate video"
+
+    class Ctx:
+        pages = [Page()]
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr(sync_api, "sync_playwright", lambda: contextlib.nullcontext(object()))
+    monkeypatch.setattr(ops.browser, "watchdog", lambda *args, **kwargs: contextlib.nullcontext())
+    monkeypatch.setattr(ops.browser, "launch", lambda pw, account, headless=False: Ctx())
+    monkeypatch.setattr(ops, "_open_target_more_menu", lambda page, target: ("More options for x", None))
+    monkeypatch.setattr(ops.browser, "mark_submit", lambda account: None)
+    monkeypatch.setattr(ops.time, "sleep", lambda _: None)
+
+    req = MusicOpRequest.from_values(
+        "music_video", "4bf6e20f-8ea5-40e5-b8f7-3f8cda11f3af", instruction="Simple", execute=True)
+    out = ops.run_music_video_operation(type("Provider", (), {"headless": False})(), req, "alice", tmp_path)
+    assert isinstance(out, Transient)
+    assert out.retryable is False
+    assert "자동 재시도" in out.detail
+
+
+def test_write_operation_sidecars_preserves_flowmusic_provenance(tmp_path):
+    from gemflow.artifacts import sidecar_path
+    from gemflow.providers.flow_music.operations import write_operation_sidecars
+
+    media = tmp_path / "flowmusic_music_video.mp4"
+    media.write_bytes(b"mp4")
+    write_operation_sidecars([media], {"operation": "music_video", "template": "Simple", "target": "song-1"})
+    data = json.loads(sidecar_path(media).read_text())
+    assert data["provider"] == "flow_music"
+    assert data["operation"] == "music_video"
+    assert data["template"] == "Simple"
+    assert data["file"] == media.name
+    assert data["created_at"]

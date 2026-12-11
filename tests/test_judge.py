@@ -141,3 +141,22 @@ def test_run_suite_preserves_deterministic_result_when_judge_errors(tmp_path):
     assert row["status"] == "pass"
     assert row["judge"]["status"] == "error"
     assert any(c["name"] == "judge" and c["status"] == "skipped" for c in row["checks"])
+
+
+def test_gemini_judge_reads_api_key_from_gemflow_config_env(tmp_path, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.setenv("GEMFLOW_HOME", str(tmp_path / "home"))
+    config = tmp_path / "home" / "config"
+    config.mkdir(parents=True)
+    (config / ".env").write_text("GEMINI_API_KEY=from-dotenv\n", encoding="utf-8")
+    seen = []
+
+    def factory(key):
+        seen.append(key)
+        return FakeClient(Interaction(json.dumps({"score": 0.9, "passed": True, "rationale": "ok"})))
+
+    judge = GeminiJudge(JudgeConfig(enabled=True), client_factory=factory)
+    result = judge.evaluate(kind="image", files=[make_png(tmp_path / "x.png")], prompt="cat", expect={})
+    assert seen == ["from-dotenv"]
+    assert result["status"] == "pass"

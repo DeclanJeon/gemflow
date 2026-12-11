@@ -86,3 +86,19 @@ def test_network_event_redacts_query_and_keeps_only_post_shape():
     }
     assert network_event("GET", "https://labs.google.com/u/0/pomelli/?authuser=0") is None
     assert network_event("POST", "https://example.com/post?x=1") is None
+
+
+def test_request_validation_rejects_aspect_not_present_in_live_campaign_menu():
+    # Live recon 2026-12-11: the campaign composer exposes Story (9:16), Square (1:1),
+    # and Feed (4:5); no Landscape/16:9 item exists. Fail fast instead of opening the browser.
+    with pytest.raises(ValueError, match="aspect"):
+        PomelliCampaignRequest("AI music launch", aspect="16:9").validate()
+
+
+def test_network_response_event_adds_status_without_query_or_body():
+    from gemflow.pomelli import network_response_event
+
+    assert network_response_event("POST", "https://labs.google.com/u/0/pomelli/api/generate?authuser=0&key=secret", 500) == {
+        "method": "POST", "host": "labs.google.com", "path": "/u/0/pomelli/api/generate", "status": 500,
+    }
+    assert network_response_event("GET", "https://labs.google.com/u/0/pomelli/?authuser=0", 200) is None

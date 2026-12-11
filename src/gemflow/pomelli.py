@@ -12,7 +12,7 @@ from typing import Callable
 from urllib.parse import urlparse
 
 POMELLI_URL = "https://labs.google.com/u/0/pomelli/"
-ASPECTS = {"1:1", "4:5", "9:16", "16:9"}
+ASPECTS = {"1:1", "4:5", "9:16"}
 EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 
 
@@ -74,6 +74,14 @@ def network_event(method: str, url: str) -> dict | None:
     return {"method": "POST", "host": parsed.netloc, "path": parsed.path}
 
 
+def network_response_event(method: str, url: str, status: int) -> dict | None:
+    """Return the same credential-free POST shape with only the response status added."""
+    event = network_event(method, url)
+    if event is not None:
+        event["status"] = int(status)
+    return event
+
+
 def _redact(value):
     if isinstance(value, dict):
         return {k: _redact(v) for k, v in value.items()}
@@ -119,15 +127,19 @@ def _visible_contract_or_error(page) -> None:
 def _choose_aspect(page, aspect: str | None) -> None:
     if not aspect:
         return
+    key = {"1:1": "aspect_1_1", "4:5": "aspect_4_5", "9:16": "aspect_9_16"}.get(aspect)
+    label = browser_contract()["actions"].get(key) if key else None
+    if not label:
+        raise PomelliError(f"Pomelli aspect {aspect}는 live campaign 메뉴에 없음")
     button = page.locator("button").filter(has_text="Aspect Ratio").first
     if button.count() < 1:
         raise PomelliError("Pomelli Aspect Ratio 버튼 계약 불일치")
     button.click()
     time.sleep(0.4)
-    item = page.locator("[role=menuitem], .mat-mdc-menu-item").filter(has_text=aspect).first
+    item = page.locator("[role=menuitem], .mat-mdc-menu-item").filter(has_text=label).first
     if item.count() < 1:
         page.keyboard.press("Escape")
-        raise PomelliError(f"Pomelli aspect {aspect} 메뉴 계약 불일치")
+        raise PomelliError(f"Pomelli aspect {aspect} 메뉴 계약 불일치: {label}")
     item.click()
     time.sleep(0.4)
 
@@ -150,6 +162,7 @@ def playwright_campaign_runner(req: PomelliCampaignRequest, out_dir: Path) -> di
         try:
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
             posts: list[dict] = []
+            responses: list[dict] = []
             browser_errors: list[str] = []
 
             def on_console(message) -> None:
@@ -169,7 +182,15 @@ def playwright_campaign_runner(req: PomelliCampaignRequest, out_dir: Path) -> di
                 except Exception:  # noqa: BLE001 - passive diagnostics must not stop automation
                     pass
 
+            def on_response(response) -> None:
+                try:
+                    if event := network_response_event(response.request.method, response.url, response.status):
+                        responses.append(event)
+                except Exception:  # noqa: BLE001 - passive diagnostics must not stop automation
+                    pass
+
             page.on("request", on_request)
+            page.on("response", on_response)
             page.on("console", on_console)
             page.on("pageerror", on_page_error)
             page.goto(POMELLI_URL, wait_until="domcontentloaded", timeout=60_000)
@@ -214,6 +235,9 @@ def playwright_campaign_runner(req: PomelliCampaignRequest, out_dir: Path) -> di
                 post_paths = sorted({p["path"] for p in posts[baseline_posts:]})[:8]
                 if post_paths:
                     detail += "; POST " + ",".join(post_paths)
+                response_shapes = sorted({f'{r["path"]}={r["status"]}' for r in responses if r["path"] in post_paths})[:8]
+                if response_shapes:
+                    detail += "; response " + ",".join(response_shapes)
                 if browser_errors:
                     detail += "; browser " + " | ".join(browser_errors[-3:])
                 raise PomelliError(detail)
@@ -227,6 +251,6 @@ def playwright_campaign_runner(req: PomelliCampaignRequest, out_dir: Path) -> di
             return {"status": "succeeded", "campaign_title": headings[0] if headings else "Pomelli campaign",
                     "url": page.url, "visible_text": body[:12000], "account": account,
                     "detail": "Pomelli brief 생성 결과를 텍스트로 capture — asset download는 별도 계약",
-                    "network_posts": posts, "browser_errors": browser_errors[-10:]}
+                    "network_posts": posts, "network_responses": responses, "browser_errors": browser_errors[-10:]}
         finally:
             ctx.close()

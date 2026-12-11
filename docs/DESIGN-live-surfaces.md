@@ -1,6 +1,6 @@
 # 설계: live 표면 보강 (LLM judge · Stitch API · Pomelli/Flow Music UI)
 
-작성 2026-12-11 · 상태: 실행 중
+작성 2026-12-11 · 상태: 구현/1차 live 검증 완료, Pomelli 완료 신호는 후속 recon 필요
 
 ## 결정 한 줄
 
@@ -17,7 +17,7 @@ v0.4.0은 오케스트레이션 코어와 fail-closed 표면을 넣었다. 후�
 ## 원칙
 
 1. 공식 API가 있으면 브라우저를 흉내 내지 않는다. Stitch는 `https://stitch.googleapis.com/mcp`를 사용한다.
-2. API 키는 환경변수로만 읽고 저장소·리포트에 기록하지 않는다.
+2. API 키는 환경변수 또는 `~/.config/gemflow/.env`에서만 읽고 저장소·리포트에 기록하지 않는다.
 3. LLM judge는 기본 비활성화다. `--judge` 또는 suite의 `judge.enabled=true`가 있을 때만 호출한다.
 4. UI 표면은 계약이 없거나 drift면 클릭하지 않고 `UiDrift`를 반환한다.
 5. 생성/다운로드 테스트와 실제 계정 내 객체 생성은 사용자의 명시 승인 없이 수행하지 않는다.
@@ -82,8 +82,8 @@ gemflow eval run suite.json --artifacts DIR --judge --judge-model gemini-3.8-fla
 
 기존 `operation()`은 계약 검증만 했다. 이번에는 operation별 안전한 실행 경로를 추가한다.
 
-- `stems`: 기존 곡의 More options → Get stems 경로를 recon 후 활성화
-- `music_video`: 기존 곡의 Create video 경로를 recon 후 활성화
+- `stems`: 기존 곡의 More options → Split stems 경로를 recon 후 활성화
+- `music_video`: 기존 곡의 Create video 경로를 recon 후 활성화. live 카드명은 `Simple`, `Modern`, `Player`, `Social video`, `Music video`다.
 - `extend`, `cover`, `edit`: 메뉴/작곡 인터페이스 계약을 확보한 범위에서만 활성화
 - 대상 곡은 제목 또는 artifact sidecar로 지정한다.
 - 어떤 operation도 role+accessible-name이 없으면 클릭하지 않는다.

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import re
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
-from gemflow.domain import Success, UiDrift
+from gemflow.artifacts import sidecar_path
+from gemflow.domain import Success, Transient, UiDrift
 from gemflow.providers.flow_music import browser
 from gemflow.providers.flow_music.auth import _signed_in
 from gemflow.providers.flow_music.state import classify, config
@@ -27,6 +30,15 @@ def target_song_url(target: str) -> str | None:
     if UUID_RE.match(value):
         return f"https://www.flowmusic.app/song/{value}"
     return None
+
+
+def write_operation_sidecars(files: list[Path], meta: dict) -> None:
+    """Write the same media.json provenance shape used by normal gemflow generation outputs."""
+    for path in files:
+        payload = {**meta, "provider": "flow_music", "file": path.name,
+                   "created_at": datetime.now(UTC).isoformat()}
+        sidecar_path(path).write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+                                      encoding="utf-8")
 
 
 def select_more_options_label(labels: list[str], target: str) -> str:
@@ -73,7 +85,7 @@ def wait_for_more_options_label(page, target: str, timeout_s: float = 15.0) -> s
     raise last_error or ValueError("Flow Music에서 target 곡을 찾지 못함")
 
 
-VIDEO_TEMPLATES = ("Simple", "Modern Player", "Social video", "Music video")
+VIDEO_TEMPLATES = ("Simple", "Modern", "Player", "Social video", "Music video")
 VIDEO_EXTS = {".mp4", ".mov", ".webm"}
 
 
@@ -89,21 +101,41 @@ def select_video_template(instruction: str) -> str:
     raise ValueError("music_video instruction은 현재 template 이름이어야 함: " + ", ".join(VIDEO_TEMPLATES))
 
 
+def _normalized_card_text(text: str) -> str:
+    return " ".join((text or "").split())
+
+
+def template_card_matches(text: str, template: str) -> bool:
+    """Match Flow Music template cards without clicking decorative badge/promo text as part of the name."""
+    normalized = _normalized_card_text(text)
+    if normalized == template:
+        return True
+    if template == "Music video":
+        return normalized in {"Music video", "NEW Music video"}
+    if template == "Social video":
+        return normalized.endswith("Social video")
+    return False
+
+
 def _open_target_more_menu(page, target: str):
     """Open the target song's More-options menu and return the matched accessible label."""
     direct_url = target_song_url(target)
     page.goto(direct_url or "https://www.flowmusic.app/library/songs", wait_until="domcontentloaded", timeout=60_000)
     time.sleep(5)
-    if not _signed_in(page):
-        from gemflow.domain import AuthRequired
-
-        return None, AuthRequired("Flow Music 로그인 필요")
+    labels = _more_option_labels(page)
     if direct_url:
-        labels = _more_option_labels(page)
         if len(labels) != 1:
+            if not _signed_in(page):
+                from gemflow.domain import AuthRequired
+
+                return None, AuthRequired("Flow Music 로그인 필요")
             return None, UiDrift("직접 곡 페이지에서 More options 계약을 찾지 못함")
         label = labels[0]
     else:
+        if not labels and not _signed_in(page):
+            from gemflow.domain import AuthRequired
+
+            return None, AuthRequired("Flow Music 로그인 필요")
         try:
             label = wait_for_more_options_label(page, target)
         except ValueError as e:
@@ -199,7 +231,7 @@ def run_stems_operation(provider, req, account: str, out_dir: Path):
                         pass
             if not files:
                 return UiDrift("stems는 준비됐지만 파일을 받지 못함: " + "; ".join(errors))
-            return Success(files=files, meta={
+            meta = {
                 "model": "flow-music",
                 "operation": "stems",
                 "target": req.target,
@@ -207,7 +239,9 @@ def run_stems_operation(provider, req, account: str, out_dir: Path):
                 "expected_stem_count": len(STEM_TRACKS),
                 "partial": len(files) < len(STEM_TRACKS),
                 "errors": errors,
-            })
+            }
+            write_operation_sidecars(files, meta)
+            return Success(files=files, meta=meta)
         finally:
             ctx.close()
 
@@ -261,7 +295,7 @@ def run_music_video_operation(provider, req, account: str, out_dir: Path):
             chosen = None
             for index in range(cards.count()):
                 try:
-                    if (cards.nth(index).inner_text() or "").strip() == template:
+                    if template_card_matches(cards.nth(index).inner_text() or "", template):
                         chosen = cards.nth(index)
                         break
                 except Exception:  # noqa: BLE001
@@ -274,10 +308,12 @@ def run_music_video_operation(provider, req, account: str, out_dir: Path):
             deadline = time.monotonic() + timeout_s
             while time.monotonic() < deadline:
                 if files:
-                    return Success(files=files, meta={
+                    meta = {
                         "model": "flow-music", "operation": "music_video", "target": req.target,
                         "template": template, "download_errors": download_errors,
-                    })
+                    }
+                    write_operation_sidecars(files, meta)
+                    return Success(files=files, meta=meta)
                 try:
                     text = page.evaluate("() => document.body.innerText || ''")
                     if "Failed to generate video" in text:
