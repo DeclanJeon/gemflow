@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from gemflow.artifacts import copy_sidecar, load_sidecar
 from gemflow.domain import GenRequest
 
 Generator = Callable[[GenRequest], list[Path]]
@@ -147,6 +148,14 @@ def build_site(spec: SiteSpec, out_dir: Path, generate: Generator, dry_run: bool
     progress = {"state": "running", "total": len(image_sections), "done": 0, "generated": 0, "skipped": 0,
                 "detail": "", "sections": {}}
     section_assets: dict[str, str] = {}
+    section_details: dict[str, dict] = {}
+
+    def record(sec: SiteSection, rel: str) -> None:
+        sidecar = load_sidecar([out_dir / rel]) or {}
+        detail = {"file": rel, "prompt": sec.image_prompt}
+        detail.update({k: sidecar[k] for k in ("route", "provider", "billing", "model", "cost_status")
+                       if sidecar.get(k) not in (None, "")})
+        section_details[sec.id] = detail
 
     def tick(**kw) -> None:
         progress.update(kw)
@@ -164,6 +173,7 @@ def build_site(spec: SiteSpec, out_dir: Path, generate: Generator, dry_run: bool
                     existing = None
             if existing and (out_dir / existing).is_file():
                 section_assets[sec.id] = existing
+                record(sec, existing)
                 progress["sections"][sec.id] = {"status": "done", "skipped": True, "file": existing}
                 tick(done=progress["done"] + 1, skipped=progress["skipped"] + 1, detail=f"건너뜀(완료됨): {sec.id}")
                 continue
@@ -193,9 +203,11 @@ def build_site(spec: SiteSpec, out_dir: Path, generate: Generator, dry_run: bool
             dest = assets / f"{sec.id}{src.suffix.lower() or '.png'}"
             if dest.resolve() != src.resolve():
                 shutil.copy2(src, dest)
+            copy_sidecar(src, dest)
             rel = f"assets/{dest.name}"
             _write(marker, {"id": sec.id, "file": rel})
             section_assets[sec.id] = rel
+            record(sec, rel)
             progress["sections"][sec.id] = {"status": "done", "file": rel}
             progress["generated"] += 1
             tick(done=progress["done"] + 1)
@@ -205,7 +217,8 @@ def build_site(spec: SiteSpec, out_dir: Path, generate: Generator, dry_run: bool
     _write(out_dir / "spec.json", spec.to_dict())
     (out_dir / "index.html").write_text(render_site_html(spec, section_assets), encoding="utf-8")
     report = {"state": "done", "total": len(image_sections), "generated": progress["generated"],
-              "skipped": progress["skipped"], "assets": section_assets, "entry": "index.html"}
+              "skipped": progress["skipped"], "assets": section_assets, "sections": section_details,
+              "entry": "index.html"}
     _write(out_dir / "build-report.json", report)
     tick(state="done", detail="완료")
     return report

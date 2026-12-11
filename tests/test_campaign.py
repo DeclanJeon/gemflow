@@ -140,3 +140,35 @@ def test_service_generator_never_approves_and_raises_held():
     gen = cp.service_generator(Svc())
     with pytest.raises(cp.CampaignHeld, match="paid approval"):
         gen(GenRequest(kind="image", prompt="x"))
+
+
+def test_request_boolean_options_are_not_overwritten_by_asset_defaults():
+    s = cp.CampaignSpec.from_dict({
+        "title": "x",
+        "assets": [
+            {"id": "img", "type": "image", "channel": "feed", "prompt": "p", "request": {"transparent": True}},
+            {"id": "bgm", "type": "music", "channel": "bg", "prompt": "p", "request": {"clip": True}},
+        ],
+    })
+    assert cp.asset_request(s, s.assets[0]).transparent is True
+    assert cp.asset_request(s, s.assets[1]).clip is True
+
+
+def test_build_copies_sidecars_without_treating_them_as_media_and_report_records_route(tmp_path):
+    def gen(req):
+        ext = {"image": ".png", "video": ".mp4", "music": ".mp3"}[req.kind]
+        src = media_file(tmp_path / f"source{ext}", req.kind)
+        src.with_name(src.name + ".json").write_text(json.dumps({"route": "flow:main", "model": "nano3"}), encoding="utf-8")
+        return [src]
+
+    one = cp.CampaignSpec.from_dict({"title": "x", "assets": [
+        {"id": "feed", "type": "image", "channel": "feed", "prompt": "p", "copy": "c"},
+    ]})
+    out = tmp_path / "campaign"
+    report = cp.build_campaign(one, out, gen)
+    detail = report["assets"]["feed"]
+    assert detail["route"] == "flow:main"
+    assert detail["files"] == ["assets/feed/source.png"]
+    assert (out / "assets" / "feed" / "source.png.json").is_file()
+    html = (out / "index.html").read_text()
+    assert "source.png.json" not in html

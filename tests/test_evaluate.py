@@ -158,3 +158,52 @@ def test_llm_judge_interface_is_present_but_not_configured(tmp_path):
     result = judge.evaluate(kind="image", files=[png(tmp_path / "x.png")], prompt="cat", expect={})
     assert result["status"] == "not_configured"
     assert isinstance(judge, ev.Judge)
+
+
+def test_execute_copies_and_reads_real_sidecar_next_to_generated_file(tmp_path):
+    src = png(tmp_path / "source.png", alpha=True)
+    src.with_name(src.name + ".json").write_text(json.dumps({
+        "provider": "flow", "billing": "subscription", "model": "nano3", "route": "flow:main",
+    }), encoding="utf-8")
+
+    def submitter(req, case, variant):
+        return {"status": "succeeded", "files": [str(src)], "route": "flow:main"}
+
+    case = dict(suite_dict()["cases"][0])
+    case["expect"]["sidecar_keys"] = ["provider", "billing", "model", "route"]
+    one = ev.EvalSuite.from_dict({"name": "one", "cases": [case], "variants": [{"name": "v", "request": {}}]})
+    report = ev.run_suite(one, tmp_path / "eval", submitter=submitter, execute=True)
+    row = report["rows"][0]
+    assert row["status"] == "pass"
+    copied = Path(row["files"][0])
+    assert copied.with_name(copied.name + ".json").is_file()
+
+
+def test_artifacts_mode_reads_sidecar_next_to_artifact(tmp_path):
+    artifacts = tmp_path / "artifacts"
+    f = png(artifacts / "transparent-logo" / "before" / "logo.png", alpha=True)
+    f.with_name(f.name + ".json").write_text(json.dumps({"provider": "flow", "billing": "subscription"}), encoding="utf-8")
+    case = dict(suite_dict()["cases"][0])
+    case["expect"]["sidecar_keys"] = ["provider", "billing"]
+    one = ev.EvalSuite.from_dict({"name": "one", "cases": [case], "variants": [{"name": "before", "request": {}}]})
+    report = ev.run_suite(one, tmp_path / "eval", artifacts=artifacts)
+    assert report["rows"][0]["status"] == "pass"
+
+
+def test_video_fps_expectation_is_evaluated(tmp_path, monkeypatch):
+    f = tmp_path / "clip.mp4"
+    f.write_bytes(b"mp4")
+    monkeypatch.setattr(ev, "_ffprobe", lambda path: {"format": {"duration": "8.0"},
+        "streams": [{"codec_type": "video", "width": 1280, "height": 720, "avg_frame_rate": "30/1"}]})
+    result = ev.evaluate_artifact("video", [f], {"min_fps": 30})
+    assert result["status"] == "pass"
+    assert any(c["name"] == "min_fps" and c["status"] == "pass" for c in result["checks"])
+
+
+def test_audio_sample_rate_is_included_in_evidence(tmp_path, monkeypatch):
+    f = tmp_path / "song.mp3"
+    f.write_bytes(b"mp3")
+    monkeypatch.setattr(ev, "_ffprobe", lambda path: {"format": {"duration": "30.0"},
+        "streams": [{"codec_type": "audio", "sample_rate": "44100"}]})
+    result = ev.evaluate_artifact("music", [f], {"min_duration": 10})
+    assert result["evidence"]["sample_rate"] == 44100

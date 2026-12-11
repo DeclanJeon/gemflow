@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from gemflow.alpha import report as alpha_report
+from gemflow.artifacts import copy_sidecar, load_sidecar, sidecar_path
 from gemflow.domain import KINDS, GenRequest
 
 _SAFE = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -245,6 +246,12 @@ def _av_checks(kind: str, path: Path, expect: dict) -> tuple[list[dict], dict]:
     video = next((s for s in streams if s.get("codec_type") == "video"), {})
     if video:
         evidence["width"], evidence["height"] = video.get("width"), video.get("height")
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
+    try:
+        if audio.get("sample_rate"):
+            evidence["sample_rate"] = int(audio["sample_rate"])
+    except (TypeError, ValueError):
+        pass
     for key in ("min_duration", "max_duration"):
         if key not in expect:
             continue
@@ -259,6 +266,13 @@ def _av_checks(kind: str, path: Path, expect: dict) -> tuple[list[dict], dict]:
             wanted = int(expect[key])
             ok = actual == wanted if key in {"width", "height"} else actual >= wanted
             checks.append(_check(key, "pass" if ok else "fail", f"actual={actual}, expected={wanted}"))
+        fps = _fps(video)
+        if fps is not None:
+            evidence["fps"] = fps
+        if "min_fps" in expect:
+            wanted = float(expect["min_fps"])
+            ok = fps is not None and fps >= wanted
+            checks.append(_check("min_fps", "pass" if ok else "fail", f"fps={fps}, min={wanted}"))
     return checks, evidence
 
 
@@ -285,6 +299,20 @@ def evaluate_artifact(kind: str, files: list[Path], expect: dict, sidecar: dict 
     return {"status": status, "checks": checks, "evidence": evidence}
 
 
+def _fps(stream: dict) -> float | None:
+    raw = stream.get("avg_frame_rate") or stream.get("r_frame_rate")
+    if not raw:
+        return None
+    try:
+        num, den = str(raw).split("/", 1)
+        return float(num) / float(den) if float(den) else None
+    except (ValueError, ZeroDivisionError):
+        try:
+            return float(raw)
+        except ValueError:
+            return None
+
+
 def _artifact_files(root: Path) -> list[Path]:
     if not root.is_dir():
         return []
@@ -303,6 +331,7 @@ def _copy_outputs(files: list[str], dest_dir: Path) -> list[str]:
             dest = dest_dir / f"{i}-{src.name}"
         if dest.resolve() != src.resolve():
             shutil.copy2(src, dest)
+        copy_sidecar(src, dest)
         copied.append(str(dest))
     return copied
 
@@ -336,7 +365,7 @@ def run_suite(suite: EvalSuite, out_dir: Path, submitter=None, execute: bool = F
         if mode == "artifacts":
             root = Path(artifacts) / case.id / variant.name
             files = _artifact_files(root)
-            res = evaluate_artifact(case.kind, files, case.expect)
+            res = evaluate_artifact(case.kind, files, case.expect, load_sidecar(files))
             rows.append({**base, **res, "files": [str(f) for f in files],
                          "detail": _first_detail(res), "source": str(root)})
             continue
@@ -346,7 +375,8 @@ def run_suite(suite: EvalSuite, out_dir: Path, submitter=None, execute: bool = F
                          "job_id": result.get("job_id"), "route": result.get("route"), "files": []})
             continue
         files = _copy_outputs([str(f) for f in result.get("files") or []], out_dir / "cases" / case.id / variant.name)
-        res = evaluate_artifact(case.kind, [Path(f) for f in files], case.expect, result.get("sidecar"))
+        copied_paths = [Path(f) for f in files]
+        res = evaluate_artifact(case.kind, copied_paths, case.expect, result.get("sidecar") or load_sidecar(copied_paths))
         rows.append({**base, **res, "files": files, "detail": _first_detail(res),
                      "job_id": result.get("job_id"), "route": result.get("route")})
     summary: dict[str, int] = {"pass": 0, "fail": 0, "held": 0, "skipped": 0, "planned": 0}
@@ -365,7 +395,7 @@ def service_submitter(svc, account: str | None = None):
         res = svc.submit(req, account=account)
         return {"status": res.status, "files": list(res.files or []), "detail": res.detail,
                 "route": res.route, "job_id": res.job_id,
-                "sidecar": {"route": res.route} if res.route else {}}
+                "sidecar": load_sidecar([Path(f) for f in res.files or []])}
 
     return submit
 

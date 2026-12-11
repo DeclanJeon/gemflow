@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from gemflow.domain import GenRequest
+from gemflow.artifacts import copy_sidecar, load_sidecar
 from gemflow.evaluate import REQUEST_FIELDS
 
 Generator = Callable[[GenRequest], list[Path]]
@@ -132,11 +133,11 @@ def asset_request(spec: CampaignSpec, asset: CampaignAsset) -> GenRequest:
     prompt = asset.prompt.strip() + (f". {context}" if context else "") + f". Channel/format: {asset.channel}."
     kwargs = dict(asset.request)
     if asset.type == "image":
-        kwargs.update({"aspect": asset.aspect or kwargs.get("aspect") or "1:1", "transparent": asset.transparent})
+        kwargs.update({"aspect": asset.aspect or kwargs.get("aspect") or "1:1", "transparent": asset.transparent or bool(kwargs.get("transparent", False))})
     elif asset.type == "video":
         kwargs.update({"aspect": asset.aspect or kwargs.get("aspect") or "9:16", "duration": asset.duration or kwargs.get("duration") or 8})
     else:
-        kwargs.update({"clip": asset.clip})
+        kwargs.update({"clip": asset.clip or bool(kwargs.get("clip", False))})
         kwargs.pop("aspect", None)
     if "refs" in kwargs:
         kwargs["refs"] = tuple(kwargs["refs"])
@@ -161,8 +162,14 @@ def _copy_files(files: list[Path], dest_dir: Path) -> list[str]:
             dest = dest_dir / f"{i}-{src.name}"
         if dest.resolve() != src.resolve():
             shutil.copy2(src, dest)
+        copy_sidecar(src, dest)
         copied.append(dest.name)
     return copied
+
+
+def _provenance(files: list[str]) -> dict:
+    sidecar = load_sidecar([Path(f) for f in files]) or {}
+    return {k: sidecar[k] for k in ("route", "provider", "billing", "model", "cost_status") if sidecar.get(k) not in (None, "")}
 
 
 def build_campaign(spec: CampaignSpec, out_dir: Path, generate: Generator, dry_run: bool = False) -> dict:
@@ -187,10 +194,12 @@ def build_campaign(spec: CampaignSpec, out_dir: Path, generate: Generator, dry_r
         for asset in spec.assets:
             asset_dir = assets_root / asset.id
             done_file = asset_dir / ".done.json"
-            media_files = sorted(p for p in asset_dir.iterdir() if p.is_file() and p.name != ".done.json") if asset_dir.is_dir() else []
+            media_files = sorted(p for p in asset_dir.iterdir()
+                                 if p.is_file() and p.name != ".done.json" and p.suffix.lower() != ".json") if asset_dir.is_dir() else []
             if done_file.is_file() and media_files:
                 files = [f"assets/{asset.id}/{p.name}" for p in media_files]
-                records[asset.id] = {"asset": asset, "files": files, "skipped": True}
+                records[asset.id] = {"asset": asset, "files": files, "skipped": True,
+                                     "provenance": _provenance([asset_dir / p.name for p in media_files])}
                 progress["assets"][asset.id] = {"status": "done", "skipped": True, "files": files}
                 tick(done=progress["done"] + 1, skipped=progress["skipped"] + 1, detail=f"건너뜀(완료됨): {asset.id}")
                 continue
@@ -223,7 +232,8 @@ def build_campaign(spec: CampaignSpec, out_dir: Path, generate: Generator, dry_r
                 raise err
             files = [f"assets/{asset.id}/{name}" for name in names]
             _write(done_file, {"id": asset.id, "type": asset.type, "files": files})
-            records[asset.id] = {"asset": asset, "files": files}
+            records[asset.id] = {"asset": asset, "files": files,
+                                 "provenance": _provenance([asset_dir / name for name in names])}
             progress["assets"][asset.id] = {"status": "done", "files": files}
             progress["generated"] += 1
             tick(done=progress["done"] + 1)
@@ -233,8 +243,10 @@ def build_campaign(spec: CampaignSpec, out_dir: Path, generate: Generator, dry_r
     _write(out_dir / "spec.json", spec.to_dict())
     (out_dir / "index.html").write_text(render_contact_sheet(spec, records), encoding="utf-8")
     report = {"state": "done", "total": len(spec.assets), "generated": progress["generated"],
-              "skipped": progress["skipped"], "assets": {k: {"type": v["asset"].type, "files": v["files"]}
-                                                        for k, v in records.items()},
+              "skipped": progress["skipped"],
+              "assets": {k: {"type": v["asset"].type, "files": v["files"], "prompt": v["asset"].prompt,
+                             "copy": v["asset"].copy, **v.get("provenance", {})}
+                         for k, v in records.items()},
               "entry": "index.html"}
     _write(out_dir / "campaign-report.json", report)
     tick(state="done", detail="완료")

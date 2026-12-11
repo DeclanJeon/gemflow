@@ -138,3 +138,24 @@ def test_service_generator_never_approves_and_raises_held():
 
     with pytest.raises(st.SiteHeld, match="paid approval"):
         st.service_generator(Svc())(GenRequest(kind="image", prompt="x"))
+
+
+def test_build_copies_sidecar_and_report_records_prompt_file_route(tmp_path):
+    s = st.SiteSpec.from_dict({
+        "title": "앱", "theme": {"mode": "dark", "accent": "#7c5cff", "font": "system"},
+        "sections": [{"id": "hero", "kind": "hero", "heading": "앱", "image_prompt": "hero visual"}],
+    })
+
+    def gen(req):
+        src = tmp_path / "source.png"
+        Image.new("RGB", (64, 64), (1, 2, 3)).save(src)
+        src.with_name(src.name + ".json").write_text(json.dumps({"route": "flow:main", "model": "nano3"}), encoding="utf-8")
+        return [src]
+
+    out = tmp_path / "site"
+    report = st.build_site(s, out, gen)
+    detail = report["sections"]["hero"]
+    assert detail["prompt"] == s.sections[0].image_prompt
+    assert detail["file"] == "assets/hero.png"
+    assert detail["route"] == "flow:main"
+    assert (out / "assets" / "hero.png.json").is_file()
