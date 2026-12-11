@@ -11,7 +11,7 @@ get_stems = "Get stems"
 create_video = "Create video"
 
 [timeouts_s]
-music = 420
+music = 900
 recon = 60
 
 # Lower-cased substrings matched only against app-owned status/dialog/main-region text,
