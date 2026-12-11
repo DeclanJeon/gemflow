@@ -307,7 +307,7 @@ gemflow pomelli campaign "campaign brief" --aspect 1:1 --out ./pomelli --execute
 ```
 
 - Stitch 결과는 `screen.html`, `screen.png|jpg`, redacted `stitch-response.json`으로 저장합니다.
-- Pomelli는 publish/share/social/ads 버튼을 자동 클릭하지 않습니다. live 실행이 타임아웃되면 중복 생성을 피하기 위해 자동 재시도하지 않습니다.
+- Pomelli는 publish/share/social/ads 버튼을 자동 클릭하지 않습니다. live 실행이 타임아웃되면 중복 생성을 피하기 위해 자동 재시도하지 않습니다. POST가 이미 제출된 timeout은 `pending`으로 기록하고 campaign URL을 남깁니다.
 - Pomelli aspect는 live composer 기준 `1:1`, `4:5`, `9:16`만 지원합니다. `16:9`는 현재 campaign composer 메뉴에 없습니다.
 
 ### Flow Music 고급 작업 표면

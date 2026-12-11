@@ -1,6 +1,6 @@
 # 설계: live 표면 보강 (LLM judge · Stitch API · Pomelli/Flow Music UI)
 
-작성 2026-12-11 · 상태: 구현/1차 live 검증 완료, Pomelli 완료 신호는 후속 recon 필요
+작성 2026-12-11 · 상태: v0.5.1 계약 수정 완료, Pomelli creative 최종 완료는 서버 pending 상태로 미검증
 
 ## 결정 한 줄
 
@@ -75,7 +75,7 @@ gemflow eval run suite.json --artifacts DIR --judge --judge-model gemini-3.8-fla
 - 기본 명령은 dry-run/계획이다.
 - `--execute`가 있을 때만 브라우저에서 campaign brief를 입력하고 `Generate Brief`를 누른다.
 - 브라우저 프로필은 기존 Google/Gemini 로그인 프로필을 재사용하거나 명시된 Pomelli 프로필을 사용한다.
-- 결과 저장은 페이지에 나타난 캠페인 제목/본문/링크를 JSON으로 기록하는 수준에서 시작하고, 다운로드 가능한 asset 계약은 후속 recon으로 확장한다.
+- 결과 저장은 페이지에 나타난 캠페인 제목/본문/링크를 JSON으로 기록하는 수준에서 시작하고, 다운로드 가능한 asset 계약은 후속 recon으로 확장한다. `Add creative` 또는 썸네일 존재만으로는 완료로 보지 않고, 진행 문구/disabled Share가 남아 있으면 pending으로 유지한다.
 - 공유/게시/외부 채널 연결 버튼은 절대 자동 클릭하지 않는다.
 
 ## Flow Music 고급 작업

@@ -82,6 +82,102 @@ def network_response_event(method: str, url: str, status: int) -> dict | None:
     return event
 
 
+def pomelli_pending_copy(body: str) -> bool:
+    """Detect live progress copy that means creative assets are still being rendered."""
+    normalized = " ".join((body or "").lower().split())
+    return any(phrase in normalized for phrase in (
+        "this may take a few minutes", "less than a minute left", "almost there",
+    ))
+
+
+def campaign_phase(body: str, url: str, before_url: str, *, card_count: int, baseline_cards: int,
+                   confirm_visible: int, download_controls: int, confirm_clicked: bool = False,
+                   enabled_share_controls: int = 0, pending_copy: bool = False) -> str:
+    """Classify Pomelli's documented two-phase flow without treating navigation text as completion.
+
+    The live flow is Generate Brief → review/edit the generated brief → Confirm → generated
+    creative assets. Generic words such as "Creative" can appear before completion, so they are
+    only evidence together with a URL/card/download-control change.
+    """
+    normalized = " ".join((body or "").lower().split())
+    creative_context = (
+        confirm_clicked or url != before_url or card_count > baseline_cards or "creative" in normalized
+    )
+    completion_controls = download_controls > 0 or enabled_share_controls > 0
+    if creative_context:
+        if pending_copy:
+            return "creative_pending"
+        if completion_controls:
+            return "creative_ready"
+        if confirm_clicked:
+            return "creative_pending"
+    if confirm_visible > 0:
+        return "brief_ready"
+    return "generating_brief"
+
+
+def timeout_result_status(submitted: bool) -> str:
+    """A submitted POST may continue server-side, so it is pending rather than safely retryable."""
+    return "pending" if submitted else "error"
+
+
+def _visible_count(locator) -> int:
+    try:
+        total = locator.count()
+    except Exception:  # noqa: BLE001 - locator can detach during navigation
+        return 0
+    count = 0
+    for index in range(total):
+        try:
+            if locator.nth(index).is_visible():
+                count += 1
+        except Exception:  # noqa: BLE001
+            pass
+    return count
+
+
+def _first_visible(locator):
+    try:
+        total = locator.count()
+    except Exception:  # noqa: BLE001
+        return None
+    for index in range(total):
+        try:
+            item = locator.nth(index)
+            if item.is_visible():
+                return item
+        except Exception:  # noqa: BLE001
+            pass
+    return None
+
+
+def _download_control_count(page) -> int:
+    pattern = re.compile(r"^Download\b", re.I)
+    return sum(_visible_count(page.get_by_role(role, name=pattern)) for role in ("button", "link", "menuitem"))
+
+
+def _share_control_counts(page) -> tuple[int, int]:
+    """Return (enabled, disabled) visible Share buttons; disabled shares mean assets are not ready."""
+    locator = page.get_by_role("button", name=re.compile(r"^Share$", re.I))
+    enabled = disabled = 0
+    try:
+        total = locator.count()
+    except Exception:  # noqa: BLE001
+        return 0, 0
+    for index in range(total):
+        try:
+            item = locator.nth(index)
+            if not item.is_visible():
+                continue
+            if item.evaluate("(el) => el.disabled"):
+                disabled += 1
+            else:
+                enabled += 1
+        except Exception:  # noqa: BLE001
+            pass
+    return enabled, disabled
+
+
 def _redact(value):
     if isinstance(value, dict):
         return {k: _redact(v) for k, v in value.items()}
@@ -209,12 +305,20 @@ def playwright_campaign_runner(req: PomelliCampaignRequest, out_dir: Path) -> di
             before_url = page.url
             baseline_posts = len(posts)
             baseline_cards = page.locator('button[aria-label="More options"]').count()
+            confirm_locator = page.get_by_role("button", name=re.compile(r"^Confirm$", re.I))
+            baseline_confirm = _visible_count(confirm_locator)
+            baseline_downloads = _download_control_count(page)
+            baseline_enabled_shares, _baseline_disabled_shares = _share_control_counts(page)
             generate = page.get_by_role("button", name="Generate Brief").first
             if generate.evaluate("(el) => el.disabled"):
                 raise PomelliError("Pomelli Generate Brief 버튼이 비활성화됨 — 클릭하지 않음")
             generate.click()
-            deadline = time.monotonic() + 90
+            deadline = time.monotonic() + 240
             settled = False
+            confirm_clicked = False
+            last_phase = "generating_brief"
+            body = ""
+            enabled_shares = disabled_shares = 0
             while time.monotonic() < deadline:
                 time.sleep(3)
                 if "accounts.google.com" in page.url:
@@ -224,12 +328,31 @@ def playwright_campaign_runner(req: PomelliCampaignRequest, out_dir: Path) -> di
                 except Exception:  # noqa: BLE001 - navigation in progress
                     continue
                 cards = page.locator('button[aria-label="More options"]').count()
-                if page.url != before_url or cards > baseline_cards or "Campaign brief" in body or "Creative" in body:
+                confirm_now = max(0, _visible_count(confirm_locator) - baseline_confirm)
+                downloads_now = max(0, _download_control_count(page) - baseline_downloads)
+                enabled_shares, disabled_shares = _share_control_counts(page)
+                shares_now = max(0, enabled_shares - baseline_enabled_shares)
+                last_phase = campaign_phase(body, page.url, before_url, card_count=cards, baseline_cards=baseline_cards,
+                                            confirm_visible=confirm_now, download_controls=downloads_now, confirm_clicked=confirm_clicked,
+                                            enabled_share_controls=shares_now, pending_copy=pomelli_pending_copy(body))
+                if last_phase == "creative_ready":
                     settled = True
                     break
+                if last_phase == "brief_ready" and not confirm_clicked:
+                    confirm = _first_visible(confirm_locator)
+                    if confirm is None:
+                        raise PomelliError("Pomelli Confirm 버튼이 보이지 않음 — brief를 승인하지 않음")
+                    if confirm.evaluate("(el) => el.disabled"):
+                        raise PomelliError("Pomelli Confirm 버튼이 비활성화됨 — brief를 승인하지 않음")
+                    confirm.click()
+                    confirm_clicked = True
             if not settled:
                 submitted = len(posts) > baseline_posts
-                detail = "90초 안에 Pomelli brief 결과 상태를 확인하지 못함 — 생성이 계속 진행 중일 수 있어 재시도하지 않음"
+                if confirm_clicked:
+                    detail = "240초 안에 Pomelli Confirm 후 creative 완료 상태를 확인하지 못함 — 생성이 계속 진행 중일 수 있어 재시도하지 않음"
+                else:
+                    detail = "240초 안에 Pomelli Generate Brief 후 Confirm 가능한 brief 상태를 확인하지 못함 — 재시도하지 않음"
+                detail += f"; phase={last_phase}"
                 if not submitted:
                     detail += "; Generate 클릭 후 POST 신호도 없어 입력/클릭 계약을 재확인해야 함"
                 post_paths = sorted({p["path"] for p in posts[baseline_posts:]})[:8]
@@ -240,7 +363,11 @@ def playwright_campaign_runner(req: PomelliCampaignRequest, out_dir: Path) -> di
                     detail += "; response " + ",".join(response_shapes)
                 if browser_errors:
                     detail += "; browser " + " | ".join(browser_errors[-3:])
-                raise PomelliError(detail)
+                return {"status": timeout_result_status(submitted), "url": page.url, "visible_text": body[:12000],
+                        "account": account, "confirm_clicked": confirm_clicked, "phase": last_phase,
+                        "share_controls": {"enabled": enabled_shares, "disabled": disabled_shares},
+                        "detail": detail, "network_posts": posts, "network_responses": responses,
+                        "browser_errors": browser_errors[-10:]}
             time.sleep(2)
             body = page.locator("body").inner_text()
             headings = []
@@ -250,7 +377,9 @@ def playwright_campaign_runner(req: PomelliCampaignRequest, out_dir: Path) -> di
                 pass
             return {"status": "succeeded", "campaign_title": headings[0] if headings else "Pomelli campaign",
                     "url": page.url, "visible_text": body[:12000], "account": account,
-                    "detail": "Pomelli brief 생성 결과를 텍스트로 capture — asset download는 별도 계약",
+                    "confirm_clicked": confirm_clicked, "phase": last_phase,
+                    "share_controls": {"enabled": enabled_shares, "disabled": disabled_shares},
+                    "detail": "Pomelli brief Confirm 및 creative 완료 상태를 텍스트로 capture — asset download는 별도 계약",
                     "network_posts": posts, "network_responses": responses, "browser_errors": browser_errors[-10:]}
         finally:
             ctx.close()
