@@ -228,6 +228,107 @@ async def gemflow_spend() -> str:
     return json.dumps(_service().spend(), ensure_ascii=False)
 
 
+@server.tool(description="생성 품질 회귀 eval suite를 검증한다. 생성·과금 없음.")
+async def gemflow_eval_validate(suite: dict) -> str:
+    from gemflow import evaluate as ev
+
+    try:
+        s = ev.EvalSuite.from_dict(suite)
+    except ValueError as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps({"valid": True, "name": s.name, "cases": len(s.cases), "variants": len(s.variants)}, ensure_ascii=False)
+
+
+@server.tool(description="생성 품질 회귀 eval의 case×variant 계획만 만든다. 생성·과금 없음.")
+async def gemflow_eval_plan(suite: dict) -> str:
+    from gemflow import evaluate as ev
+
+    try:
+        s = ev.EvalSuite.from_dict(suite)
+    except ValueError as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    rows = ev.plan_matrix(s)
+    return json.dumps({"state": "plan", "total": len(rows), "rows": rows}, ensure_ascii=False)
+
+
+@server.tool(description="생성 품질 회귀 eval을 실행한다. 기본은 dry-run. execute=true일 때만 실제 생성하며 "
+             "needs_approval은 자동 승인하지 않고 held로 기록한다. artifacts를 주면 기존 파일만 재채점한다.")
+async def gemflow_eval_run(suite: dict, out_dir: str, execute: bool = False, artifacts: str | None = None,
+                           account: str | None = None) -> str:
+    from pathlib import Path
+
+    from gemflow import evaluate as ev
+
+    try:
+        s = ev.EvalSuite.from_dict(suite)
+        if execute and artifacts:
+            raise ValueError("execute와 artifacts는 동시에 사용할 수 없음")
+        submitter = ev.service_submitter(_service_obj(), account) if execute else None
+        report = await asyncio.to_thread(ev.run_suite, s, Path(out_dir), submitter, execute,
+                                         Path(artifacts) if artifacts else None)
+    except ValueError as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps(report, ensure_ascii=False)
+
+
+@server.tool(description="마케팅 캠페인 asset spec 초안을 만든다. 생성·과금 없음. 반드시 사람이나 에이전트가 copy/prompt를 검토한 뒤 build에 사용하라.")
+async def gemflow_campaign_plan(brief: str, channels: list[str] | None = None) -> str:
+    from gemflow import campaign as cp
+
+    try:
+        spec = cp.plan_campaign(brief, channels)
+    except ValueError as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps({"spec": spec.to_dict(), "assets": len(spec.assets)}, ensure_ascii=False)
+
+
+@server.tool(description="마케팅 캠페인 asset을 순서대로 생성한다. dry_run=true면 생성하지 않는다. "
+             "실제 실행은 기존 음악·이미지·영상 라우팅과 승인 게이트를 그대로 따르며 needs_approval은 자동 승인하지 않는다.")
+async def gemflow_campaign_build(spec: dict, out_dir: str, account: str | None = None, dry_run: bool = False) -> str:
+    from pathlib import Path
+
+    from gemflow import campaign as cp
+
+    try:
+        s = cp.CampaignSpec.from_dict(spec)
+        gen = None if dry_run else cp.service_generator(_service_obj(), account)
+        report = await asyncio.to_thread(cp.build_campaign, s, Path(out_dir), gen, dry_run)
+    except cp.CampaignHeld as e:
+        return json.dumps({"status": "held", "detail": str(e)}, ensure_ascii=False)
+    except (ValueError, cp.CampaignError) as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps(report, ensure_ascii=False)
+
+
+@server.tool(description="정적 랜딩페이지 site spec 초안을 만든다. 생성·과금 없음.")
+async def gemflow_site_plan(brief: str, sections: int = 4) -> str:
+    from gemflow import site as st
+
+    try:
+        spec = st.plan_site(brief, sections=sections)
+    except ValueError as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps({"spec": spec.to_dict(), "sections": len(spec.sections)}, ensure_ascii=False)
+
+
+@server.tool(description="정적 랜딩페이지를 만든다. dry_run=true면 생성하지 않는다. "
+             "실제 실행은 기존 이미지 라우팅과 승인 게이트를 따르며 needs_approval은 자동 승인하지 않는다.")
+async def gemflow_site_build(spec: dict, out_dir: str, account: str | None = None, dry_run: bool = False) -> str:
+    from pathlib import Path
+
+    from gemflow import site as st
+
+    try:
+        s = st.SiteSpec.from_dict(spec)
+        gen = None if dry_run else st.service_generator(_service_obj(), account)
+        report = await asyncio.to_thread(st.build_site, s, Path(out_dir), gen, dry_run)
+    except st.SiteHeld as e:
+        return json.dumps({"status": "held", "detail": str(e)}, ensure_ascii=False)
+    except (ValueError, st.SiteError) as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps(report, ensure_ascii=False)
+
+
 STUDIO_RULE = ("NotebookLM 작업은 몇 분 걸린다. status=running이면 gemflow_studio_job(id)을 잠시 뒤 다시 호출해 "
                "생성 완료와 다운로드까지 진행시켜라. 완료되면 files에 경로가 있다.")
 

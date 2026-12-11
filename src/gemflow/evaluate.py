@@ -348,6 +348,16 @@ def run_suite(suite: EvalSuite, out_dir: Path, submitter=None, execute: bool = F
     return data
 
 
+
+def service_submitter(svc, account: str | None = None):
+    def submit(req: GenRequest, case: EvalCase, variant: EvalVariant) -> dict:
+        res = svc.submit(req, account=account)
+        return {"status": res.status, "files": list(res.files or []), "detail": res.detail,
+                "route": res.route, "job_id": res.job_id,
+                "sidecar": {"route": res.route} if res.route else {}}
+
+    return submit
+
 def _first_detail(res: dict) -> str:
     for check in res.get("checks") or []:
         if check["status"] in {"fail", "skipped"} and check.get("detail"):

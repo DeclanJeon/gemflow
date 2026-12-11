@@ -369,6 +369,186 @@ def usage(days, as_json):
     click.echo(f"합계 {t['runs']}건 성공, {t['failed']}건 실패/보류, Flow 크레딧 {t['flow_credits']:g}, API ${t['usd']:.2f}")
 
 
+@main.group(name="eval")
+def eval_group():
+    """생성 품질 회귀 평가 (deterministic, judge 없음)."""
+
+
+def _eval_suite(path: str):
+    from gemflow import evaluate as ev
+
+    try:
+        return ev.load_suite(Path(path))
+    except ValueError as e:
+        raise click.UsageError(str(e)) from None
+
+
+@eval_group.command("validate")
+@click.argument("suite_file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--json", "as_json", is_flag=True)
+def eval_validate(suite_file, as_json):
+    """suite.json의 스키마·요청 조합을 검사 (생성 없음)."""
+    suite = _eval_suite(suite_file)
+    out = {"valid": True, "name": suite.name, "cases": len(suite.cases), "variants": len(suite.variants)}
+    click.echo(json.dumps(out, ensure_ascii=False, indent=2) if as_json else
+               f"OK: {suite.name} — case {len(suite.cases)}개 × variant {len(suite.variants)}개")
+
+
+@eval_group.command("plan")
+@click.argument("suite_file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--json", "as_json", is_flag=True)
+def eval_plan(suite_file, as_json):
+    """case × variant 실행 계획만 출력 (생성 없음)."""
+    from gemflow import evaluate as ev
+
+    suite = _eval_suite(suite_file)
+    rows = ev.plan_matrix(suite)
+    out = {"state": "plan", "total": len(rows), "rows": rows}
+    if as_json:
+        click.echo(json.dumps(out, ensure_ascii=False, indent=2))
+    else:
+        click.echo(f"계획: {len(rows)}건")
+        for row in rows:
+            click.echo(f"  {row['case_id']} / {row['variant']} / {row['kind']}")
+
+
+@eval_group.command("run")
+@click.argument("suite_file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--out", "out_dir", type=click.Path(file_okay=False), required=True)
+@click.option("--execute", is_flag=True, help="실제로 생성 실행 (명시하지 않으면 dry-run)")
+@click.option("--artifacts", type=click.Path(file_okay=False, exists=True), default=None,
+              help="새로 만들지 않고 artifacts/case/variant 아래 파일만 재채점")
+@click.option("--account", default=None)
+@click.option("--json", "as_json", is_flag=True)
+def eval_run(suite_file, out_dir, execute, artifacts, account, as_json):
+    """eval 실행. 기본은 dry-run, --execute 또는 --artifacts를 명시해야 채점한다."""
+    from gemflow import evaluate as ev
+
+    if execute and artifacts:
+        raise click.UsageError("--execute와 --artifacts는 동시에 사용할 수 없음")
+    suite = _eval_suite(suite_file)
+    submitter = ev.service_submitter(_service(), account) if execute else None
+    report = ev.run_suite(suite, Path(out_dir), submitter=submitter, execute=execute,
+                          artifacts=Path(artifacts) if artifacts else None)
+    if as_json:
+        click.echo(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        click.echo(f"[{report['state']}] {out_dir}/report.md — " +
+                   ", ".join(f"{k}={v}" for k, v in sorted(report["summary"].items()) if v))
+
+
+@main.group()
+def campaign():
+    """마케팅 캠페인 에셋 묶음 생성 pipeline."""
+
+
+@campaign.command("plan")
+@click.argument("brief")
+@click.option("--channel", "channels", multiple=True, help="채널 힌트 (반복 가능)")
+@click.option("--out", type=click.Path(dir_okay=False), default=None, help="spec.json 저장 경로")
+def campaign_plan(brief, channels, out):
+    """브리프로 campaign spec 초안 생성 (생성 없음)."""
+    from gemflow import campaign as cp
+
+    try:
+        spec = cp.plan_campaign(brief, list(channels) or None)
+    except ValueError as e:
+        raise click.UsageError(str(e)) from None
+    text = json.dumps(spec.to_dict(), ensure_ascii=False, indent=2)
+    if out:
+        Path(out).write_text(text + "\n", encoding="utf-8")
+        click.echo(f"{out} 저장 — asset {len(spec.assets)}개. 생성 전에 문구·프롬프트를 검토하세요.")
+    else:
+        click.echo(text)
+
+
+@campaign.command("build")
+@click.argument("spec_file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--out", "out_dir", type=click.Path(file_okay=False), required=True)
+@click.option("--account", default=None)
+@click.option("--dry-run", is_flag=True)
+@click.option("--json", "as_json", is_flag=True)
+def campaign_build(spec_file, out_dir, account, dry_run, as_json):
+    """campaign spec 실행. --dry-run이면 생성하지 않는다."""
+    from gemflow import campaign as cp
+
+    try:
+        spec = cp.CampaignSpec.from_dict(json.loads(Path(spec_file).read_text(encoding="utf-8")))
+    except (ValueError, OSError, json.JSONDecodeError) as e:
+        raise click.UsageError(f"스펙 오류: {e}") from None
+    gen = None if dry_run else cp.service_generator(_service(), account)
+    try:
+        report = cp.build_campaign(spec, Path(out_dir), gen, dry_run=dry_run)
+    except cp.CampaignHeld as e:
+        click.echo(f"보류: {e}", err=True)
+        raise SystemExit(20) from None
+    except cp.CampaignError as e:
+        click.echo(f"실패: {e}", err=True)
+        raise SystemExit(1) from None
+    if as_json:
+        click.echo(json.dumps(report, ensure_ascii=False, indent=2))
+    elif dry_run:
+        click.echo(f"계획: asset {report['total']}개")
+    else:
+        click.echo(f"완료: {Path(out_dir) / 'index.html'} (생성 {report['generated']}회, 건너뜀 {report['skipped']}회)")
+
+
+@main.group()
+def site():
+    """정적 랜딩페이지 생성 pipeline."""
+
+
+@site.command("plan")
+@click.argument("brief")
+@click.option("--sections", default=4, type=click.IntRange(3, 6))
+@click.option("--out", type=click.Path(dir_okay=False), default=None, help="spec.json 저장 경로")
+def site_plan(brief, sections, out):
+    """브리프로 site spec 초안 생성 (생성 없음)."""
+    from gemflow import site as st
+
+    try:
+        spec = st.plan_site(brief, sections=sections)
+    except ValueError as e:
+        raise click.UsageError(str(e)) from None
+    text = json.dumps(spec.to_dict(), ensure_ascii=False, indent=2)
+    if out:
+        Path(out).write_text(text + "\n", encoding="utf-8")
+        click.echo(f"{out} 저장 — section {len(spec.sections)}개. 생성 전에 문구·프롬프트를 검토하세요.")
+    else:
+        click.echo(text)
+
+
+@site.command("build")
+@click.argument("spec_file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--out", "out_dir", type=click.Path(file_okay=False), required=True)
+@click.option("--account", default=None)
+@click.option("--dry-run", is_flag=True)
+@click.option("--json", "as_json", is_flag=True)
+def site_build(spec_file, out_dir, account, dry_run, as_json):
+    """site spec 실행. --dry-run이면 생성하지 않는다."""
+    from gemflow import site as st
+
+    try:
+        spec = st.SiteSpec.from_dict(json.loads(Path(spec_file).read_text(encoding="utf-8")))
+    except (ValueError, OSError, json.JSONDecodeError) as e:
+        raise click.UsageError(f"스펙 오류: {e}") from None
+    gen = None if dry_run else st.service_generator(_service(), account)
+    try:
+        report = st.build_site(spec, Path(out_dir), gen, dry_run=dry_run)
+    except st.SiteHeld as e:
+        click.echo(f"보류: {e}", err=True)
+        raise SystemExit(20) from None
+    except st.SiteError as e:
+        click.echo(f"실패: {e}", err=True)
+        raise SystemExit(1) from None
+    if as_json:
+        click.echo(json.dumps(report, ensure_ascii=False, indent=2))
+    elif dry_run:
+        click.echo(f"계획: 이미지 {report['total']}회")
+    else:
+        click.echo(f"완료: {Path(out_dir) / 'index.html'} (생성 {report['generated']}회, 건너뜀 {report['skipped']}회)")
+
+
 @main.group()
 def auth():
     """Gemini 웹 로그인 관리."""
