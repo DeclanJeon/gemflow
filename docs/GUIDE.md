@@ -11,10 +11,11 @@
 5. [이미지 레이어 분리 (Image Extract)](#5-이미지-레이어-분리-image-extract)
 6. [NotebookLM으로 만들기](#6-notebooklm으로-만들기)
 7. [패럴랙스 사이트](#7-패럴랙스-사이트)
-8. [에이전트(MCP)에 연결하기](#8-에이전트mcp에-연결하기)
-9. [설정 레퍼런스](#9-설정-레퍼런스)
-10. [문제 해결](#10-문제-해결)
-11. [자주 묻는 질문](#11-자주-묻는-질문)
+8. [캠페인·랜딩·eval](#8-캠페인랜딩eval)
+9. [에이전트(MCP)에 연결하기](#9-에이전트mcp에-연결하기)
+10. [설정 레퍼런스](#10-설정-레퍼런스)
+11. [문제 해결](#11-문제-해결)
+12. [자주 묻는 질문](#12-자주-묻는-질문)
 
 ---
 
@@ -227,7 +228,86 @@ python3 -m http.server -d ./site 8124                                # 5) 미리
 
 ---
 
-## 8. 에이전트(MCP)에 연결하기
+## 8. 캠페인·랜딩·eval
+
+이 묶음은 Pomelli·Stitch·Stax를 그대로 자동화하는 것이 아니라, 그 개념 중 gemflow에 맞는 부분을 **선언형 spec + 재개 가능한 pipeline + deterministic 평가**로 옮긴 것입니다.
+
+### 캠페인 에셋 묶음
+
+```bash
+gemflow campaign plan "AI 음악 앱 런칭" --out campaign.json   # spec 초안, 생성 없음
+# campaign.json의 브랜드, copy, prompt를 검토·수정
+gemflow campaign build campaign.json --out ./campaign --dry-run
+gemflow campaign build campaign.json --out ./campaign
+```
+
+- asset `type`은 `image` `video` `music`입니다. 각 asset은 기존 `gemflow image/video/music`과 같은 라우팅·계정 우선순위·승인 게이트를 지나갑니다.
+- 완료된 asset은 `assets/<id>/.done.json`으로 기록되어 같은 명령을 다시 실행하면 건너뜁니다. 중간 실패 시 이후 asset은 만들지 않습니다.
+- 결과: `index.html`(검수용 contact sheet), `campaign-report.json`, `progress.json`, `spec.json`. 미디어 옆의 `.json` 계보도 함께 복사되고 report에는 prompt/copy/route/model이 남습니다.
+- `plan`은 카피를 LLM처럼 써 주지 않습니다. 사람이나 에이전트가 spec의 문구를 다듬는 것을 전제로 합니다.
+
+### 정적 랜딩페이지
+
+```bash
+gemflow site plan "AI 음악 앱" --sections 4 --out site.json   # spec 초안, 생성 없음
+gemflow site build site.json --out ./landing --dry-run
+gemflow site build site.json --out ./landing
+python3 -m http.server -d ./landing 8125
+```
+
+- `hero` `cards` `cta` `text` `image` 섹션을 지원합니다. `image_prompt`가 있는 섹션만 이미지를 생성합니다.
+- 생성 이미지는 `assets/<section>.<ext>`로 복사되고, 완료 마커가 있으면 재실행 시 다시 만들지 않습니다.
+- 결과: 반응형 `index.html`, `assets/`(이미지와 `.json` 계보), `build-report.json`(prompt/file/route/model), `progress.json`, `spec.json`.
+- `parallax`와 달리 스크롤 2.5D가 아니라 일반적인 정적 랜딩페이지입니다.
+
+### deterministic eval
+
+```bash
+gemflow eval validate eval-suite.json
+gemflow eval plan eval-suite.json
+gemflow eval run eval-suite.json --out ./evals/plan              # dry-run, 생성 없음
+gemflow eval run eval-suite.json --out ./evals/run --execute     # 실제 생성, needs_approval은 자동 승인하지 않음
+gemflow eval run eval-suite.json --out ./evals/reuse --artifacts ./artifacts
+```
+
+suite 예시:
+
+```json
+{
+  "name": "image-routing-regression",
+  "cases": [
+    {"id": "transparent-logo", "kind": "image", "prompt": "투명 배경 로고",
+     "request": {"aspect": "1:1", "transparent": true},
+     "expect": {"extensions": [".png"], "alpha_required": true, "min_transparent_pct": 1}}
+  ],
+  "variants": [
+    {"name": "before", "request": {"model": "nano2"}},
+    {"name": "after", "request": {"model": "nano3"}}
+  ]
+}
+```
+
+- 공통 검사: 파일 존재/개수/크기/확장자, 필요한 사이드카 키. 모르는 `expect` 키는 오타일 가능성이 크므로 검증 단계에서 거부합니다.
+- 이미지: Pillow로 width/height/aspect/alpha/transparent 비율.
+- 음악·영상: `ffprobe`가 있으면 duration/해상도/fps를 검사하고 sample rate를 evidence로 남깁니다. 없으면 실패가 아니라 `skipped`입니다.
+- 결과: `results.json`(정본), `report.md`, `cases/<case>/<variant>/`에 복사된 산출물과 `.json` 계보.
+- LLM judge는 인터페이스만 있고 기본값은 `not_configured`입니다. API judge를 쓰는 기능은 아직 없습니다.
+
+### Flow Music 고급 작업 표면
+
+```bash
+gemflow music-edit <song> "베이스를 더 펀치하게" --json
+gemflow music-cover <song> --style "acoustic folk"
+gemflow music-extend <song> --part outro
+gemflow music-stems <song>
+gemflow music-video <song> "네온 도시를 걷는 가수"
+```
+
+이 명령들은 지금 **실행기가 아니라 안전한 명령/계약 표면**입니다. 로그인 프로필과 학습된 role+accessible-name 계약이 없으면 `auth_required`/`ui_drift`, 계약이 있어도 아직 `unsupported`로 끝납니다. 크레딧을 쓰는 클릭은 live recon과 별도 실행 승인 후에만 열 예정입니다. Pomelli·Stitch 어댑터도 같은 이유로 선언만 있고 실제 외부 UI 자동화는 하지 않습니다.
+
+---
+
+## 9. 에이전트(MCP)에 연결하기
 
 ### 방법 A — 세션마다 띄우기 (stdio, 기본)
 ```json
@@ -276,7 +356,7 @@ systemctl --user daemon-reload && systemctl --user enable --now mcp-gemflow
 
 ---
 
-## 9. 설정 레퍼런스
+## 10. 설정 레퍼런스
 
 `~/.config/gemflow/config.toml` (없으면 기본값). 같은 키는 `accounts.toml`보다 우선합니다.
 
@@ -300,7 +380,7 @@ systemctl --user daemon-reload && systemctl --user enable --now mcp-gemflow
 
 ---
 
-## 10. 문제 해결
+## 11. 문제 해결
 
 ### 종료 코드
 `0` 성공 · `2` 사용법 · `3` 로그인 필요 · `4` 진행 중 · `10` Flow 거절(대기) · `20` 승인 필요 · `21` 모든 경로 소진/보류 · `23` 화면·계약 변경 · `30` 콘텐츠 거절 · `40` 일시 오류
@@ -329,7 +409,7 @@ gemflow jobs ; gemflow show <id>
 
 ---
 
-## 11. 자주 묻는 질문
+## 12. 자주 묻는 질문
 
 **Q. API 키가 꼭 필요한가요?** 아니요. 이미지·영상·음악·레이어 분리·NotebookLM·패럴랙스 모두 구독(Flow/Gemini/NotebookLM)만으로 동작합니다. 키는 구독 한도가 소진됐을 때 *승인 후* 이어서 만드는 폴백에만 쓰입니다.
 

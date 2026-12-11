@@ -64,7 +64,8 @@ def capture_contract(page, network: dict | None = None) -> dict:
           return {build_id: build, locale: document.documentElement.lang || navigator.language,
                   viewport: `${innerWidth}x${innerHeight}`, controls, wanted};
         }""",
-        {k: cfg[k] for k in ("create_song", "composer_input", "submit", "session_songs", "download")},
+        {k: cfg[k] for k in ("create_song", "composer_input", "submit", "session_songs", "download",
+                             "get_stems", "create_video")},
     )
     actions = {}
     for action, wanted in data.pop("wanted").items():

@@ -28,3 +28,34 @@ def save(
         side.write_text(json.dumps({**sidecar, "file": dest.name}, ensure_ascii=False, indent=2, default=str))
         saved.append(dest)
     return saved
+
+
+def sidecar_path(media: Path) -> Path:
+    return media.with_name(media.name + ".json")
+
+
+def load_sidecar(files: list[Path]) -> dict | None:
+    for media in files:
+        side = sidecar_path(Path(media))
+        if not side.is_file():
+            continue
+        try:
+            data = json.loads(side.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        return data if isinstance(data, dict) else None
+    return None
+
+
+def copy_sidecar(src: Path, dest: Path) -> None:
+    side_src = sidecar_path(src)
+    if not side_src.is_file():
+        return
+    try:
+        data = json.loads(side_src.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    if not isinstance(data, dict):
+        return
+    data["file"] = dest.name
+    sidecar_path(dest).write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

@@ -149,6 +149,45 @@ async def gemflow_music(prompt: str, clip: bool = False, image_refs: list[str] |
                          via, account)
 
 
+def _run_music_op(operation: str, target: str, instruction: str = "", style: str | None = None,
+                  part: str | None = None, account: str | None = None) -> str:
+    from gemflow.config import Settings
+    from gemflow.music_ops import MusicOpRequest, outcome_dict
+    from gemflow.providers.flow_music.driver import FlowMusicProvider
+
+    try:
+        req = MusicOpRequest.from_values(operation, target, instruction=instruction, style=style, part=part)
+    except ValueError as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    out = FlowMusicProvider(Settings.load()).operation(req, account, None)
+    return json.dumps(outcome_dict(out), ensure_ascii=False)
+
+
+@server.tool(description="Flow Music 곡 편집 명령 표면. 현재는 UI 계약만 검증하고 크레딧을 쓰는 클릭은 하지 않는다.")
+async def gemflow_music_edit(target: str, instruction: str, account: str | None = None) -> str:
+    return _run_music_op("edit", target, instruction=instruction, account=account)
+
+
+@server.tool(description="Flow Music 커버 명령 표면. 현재는 UI 계약만 검증하고 크레딧을 쓰는 클릭은 하지 않는다.")
+async def gemflow_music_cover(target: str, style: str, account: str | None = None) -> str:
+    return _run_music_op("cover", target, style=style, account=account)
+
+
+@server.tool(description="Flow Music 연장 명령 표면. 현재는 UI 계약만 검증하고 크레딧을 쓰는 클릭은 하지 않는다.")
+async def gemflow_music_extend(target: str, part: str = "outro", account: str | None = None) -> str:
+    return _run_music_op("extend", target, part=part, account=account)
+
+
+@server.tool(description="Flow Music 스템 명령 표면. 현재는 UI 계약만 검증하고 크레딧을 쓰는 클릭은 하지 않는다.")
+async def gemflow_music_stems(target: str, account: str | None = None) -> str:
+    return _run_music_op("stems", target, account=account)
+
+
+@server.tool(description="Flow Music 뮤직비디오 명령 표면. 현재는 UI 계약만 검증하고 크레딧을 쓰는 클릭은 하지 않는다.")
+async def gemflow_music_video(target: str, instruction: str, account: str | None = None) -> str:
+    return _run_music_op("music_video", target, instruction=instruction, account=account)
+
+
 @server.tool(description="이미지 생성 (Flow의 Nano Banana 3 → 소진 시 승인 후 Nano Banana API). refs는 로컬 파일 또는 Flow 미디어 "
              "UUID(최대 14장), thinking은 low/medium/high, project는 같은 Flow 프로젝트에서 이어 만들 때, "
              "characters는 저장된 Flow 캐릭터 ID, transparent=true면 투명 배경 RGBA PNG(알파 검사). 프롬프트에 @이름으로 저장 캐릭터를 부를 수 있다. " + APPROVAL_RULE)
@@ -226,6 +265,107 @@ async def gemflow_usage(days: int = 7) -> str:
 @server.tool(description="이번 달 AI Studio API 지출.")
 async def gemflow_spend() -> str:
     return json.dumps(_service().spend(), ensure_ascii=False)
+
+
+@server.tool(description="생성 품질 회귀 eval suite를 검증한다. 생성·과금 없음.")
+async def gemflow_eval_validate(suite: dict) -> str:
+    from gemflow import evaluate as ev
+
+    try:
+        s = ev.EvalSuite.from_dict(suite)
+    except ValueError as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps({"valid": True, "name": s.name, "cases": len(s.cases), "variants": len(s.variants)}, ensure_ascii=False)
+
+
+@server.tool(description="생성 품질 회귀 eval의 case×variant 계획만 만든다. 생성·과금 없음.")
+async def gemflow_eval_plan(suite: dict) -> str:
+    from gemflow import evaluate as ev
+
+    try:
+        s = ev.EvalSuite.from_dict(suite)
+    except ValueError as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    rows = ev.plan_matrix(s)
+    return json.dumps({"state": "plan", "total": len(rows), "rows": rows}, ensure_ascii=False)
+
+
+@server.tool(description="생성 품질 회귀 eval을 실행한다. 기본은 dry-run. execute=true일 때만 실제 생성하며 "
+             "needs_approval은 자동 승인하지 않고 held로 기록한다. artifacts를 주면 기존 파일만 재채점한다.")
+async def gemflow_eval_run(suite: dict, out_dir: str, execute: bool = False, artifacts: str | None = None,
+                           account: str | None = None) -> str:
+    from pathlib import Path
+
+    from gemflow import evaluate as ev
+
+    try:
+        s = ev.EvalSuite.from_dict(suite)
+        if execute and artifacts:
+            raise ValueError("execute와 artifacts는 동시에 사용할 수 없음")
+        submitter = ev.service_submitter(_service_obj(), account) if execute else None
+        report = await asyncio.to_thread(ev.run_suite, s, Path(out_dir), submitter, execute,
+                                         Path(artifacts) if artifacts else None)
+    except ValueError as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps(report, ensure_ascii=False)
+
+
+@server.tool(description="마케팅 캠페인 asset spec 초안을 만든다. 생성·과금 없음. 반드시 사람이나 에이전트가 copy/prompt를 검토한 뒤 build에 사용하라.")
+async def gemflow_campaign_plan(brief: str, channels: list[str] | None = None) -> str:
+    from gemflow import campaign as cp
+
+    try:
+        spec = cp.plan_campaign(brief, channels)
+    except ValueError as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps({"spec": spec.to_dict(), "assets": len(spec.assets)}, ensure_ascii=False)
+
+
+@server.tool(description="마케팅 캠페인 asset을 순서대로 생성한다. dry_run=true면 생성하지 않는다. "
+             "실제 실행은 기존 음악·이미지·영상 라우팅과 승인 게이트를 그대로 따르며 needs_approval은 자동 승인하지 않는다.")
+async def gemflow_campaign_build(spec: dict, out_dir: str, account: str | None = None, dry_run: bool = False) -> str:
+    from pathlib import Path
+
+    from gemflow import campaign as cp
+
+    try:
+        s = cp.CampaignSpec.from_dict(spec)
+        gen = None if dry_run else cp.service_generator(_service_obj(), account)
+        report = await asyncio.to_thread(cp.build_campaign, s, Path(out_dir), gen, dry_run)
+    except cp.CampaignHeld as e:
+        return json.dumps({"status": "held", "detail": str(e)}, ensure_ascii=False)
+    except (ValueError, cp.CampaignError) as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps(report, ensure_ascii=False)
+
+
+@server.tool(description="정적 랜딩페이지 site spec 초안을 만든다. 생성·과금 없음.")
+async def gemflow_site_plan(brief: str, sections: int = 4) -> str:
+    from gemflow import site as st
+
+    try:
+        spec = st.plan_site(brief, sections=sections)
+    except ValueError as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps({"spec": spec.to_dict(), "sections": len(spec.sections)}, ensure_ascii=False)
+
+
+@server.tool(description="정적 랜딩페이지를 만든다. dry_run=true면 생성하지 않는다. "
+             "실제 실행은 기존 이미지 라우팅과 승인 게이트를 따르며 needs_approval은 자동 승인하지 않는다.")
+async def gemflow_site_build(spec: dict, out_dir: str, account: str | None = None, dry_run: bool = False) -> str:
+    from pathlib import Path
+
+    from gemflow import site as st
+
+    try:
+        s = st.SiteSpec.from_dict(spec)
+        gen = None if dry_run else st.service_generator(_service_obj(), account)
+        report = await asyncio.to_thread(st.build_site, s, Path(out_dir), gen, dry_run)
+    except st.SiteHeld as e:
+        return json.dumps({"status": "held", "detail": str(e)}, ensure_ascii=False)
+    except (ValueError, st.SiteError) as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps(report, ensure_ascii=False)
 
 
 STUDIO_RULE = ("NotebookLM 작업은 몇 분 걸린다. status=running이면 gemflow_studio_job(id)을 잠시 뒤 다시 호출해 "
