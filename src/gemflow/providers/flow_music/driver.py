@@ -74,10 +74,12 @@ class FlowMusicProvider:
     name = "flow_music"
     billing = "subscription"
 
-    def __init__(self, settings: Settings, headless: bool = False, contract_path: Path | None = None) -> None:
+    def __init__(self, settings: Settings, headless: bool = False, contract_path: Path | None = None,
+                 operation_runner=None) -> None:
         self.settings = settings
         self.headless = headless
         self.contract_path = contract_path
+        self.operation_runner = operation_runner
 
     def unsupported_reason(self, req: GenRequest) -> str | None:
         if req.kind != "music":
@@ -122,10 +124,24 @@ class FlowMusicProvider:
         missing = sorted(action for action in required_actions(req) if action not in (contract.get("actions") or {}))
         if missing:
             return UiDrift("Flow Music 고급 작업 계약 부족: " + ", ".join(missing) + " — recon 필요")
-        return Unsupported(
-            f"{req.operation} 실행 경로는 아직 활성화되지 않음 — 학습된 role+accessible-name 계약은 있지만 "
-            "크레딧을 쓰는 클릭은 live recon과 별도 실행 승인 후에만 열 수 있음"
-        )
+        if not req.execute:
+            return Unsupported(
+                f"{req.operation}은 Flow Music 서버 처리를 시작할 수 있음 — 실제 실행은 --execute 필요"
+            )
+        if req.operation not in {"stems", "music_video"}:
+            return Unsupported(
+                f"{req.operation} 실행은 아직 live recon되지 않음 — stems와 template music_video만 계약이 확보됨"
+            )
+        runner = self.operation_runner or self._default_operation_runner
+        return runner(self, req, account, out_dir or Path.cwd())
+
+    @staticmethod
+    def _default_operation_runner(provider, req, account: str, out_dir: Path) -> Outcome:
+        from gemflow.providers.flow_music.operations import run_music_video_operation, run_stems_operation
+
+        if req.operation == "music_video":
+            return run_music_video_operation(provider, req, account, out_dir)
+        return run_stems_operation(provider, req, account, out_dir)
 
     def _pace(self, account: str) -> None:
         lo, hi = self.settings.submit_jitter_s

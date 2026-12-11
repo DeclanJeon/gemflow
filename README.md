@@ -4,12 +4,12 @@
 
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-410%20passed-3fb950?logo=pytest&logoColor=white">
+  <img alt="tests" src="https://img.shields.io/badge/tests-456%20passed-3fb950?logo=pytest&logoColor=white">
   <img alt="Gemini" src="https://img.shields.io/badge/Gemini-subscription--first-8E75B2?logo=googlegemini&logoColor=white">
   <img alt="Google Flow" src="https://img.shields.io/badge/Google%20Flow-via%20gflow-ff8a3d">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-stdio-7c5cff">
   <img alt="platform" src="https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black">
-  <img alt="status" src="https://img.shields.io/badge/status-v0.4.0-d946ef">
+  <img alt="status" src="https://img.shields.io/badge/status-v0.5.0-d946ef">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-3fb950">
 </p>
 
@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="docs/GUIDE.md"><b>📘 사용 가이드</b></a> ·
-  <a href="#-이번-업데이트-v040">이번 업데이트</a> ·
+  <a href="#-이번-업데이트-v050">이번 업데이트</a> ·
   <a href="#-한눈에-보기">한눈에 보기</a> ·
   <a href="#-이렇게-쓴다">이렇게 쓴다</a> ·
   <a href="#-처리-순서">처리 순서</a> ·
@@ -32,12 +32,13 @@
 
 ---
 
-## 🆕 이번 업데이트 (v0.4.0)
+## 🆕 이번 업데이트 (v0.5.0)
 
 > 자세한 사용법은 **[📘 사용 가이드](docs/GUIDE.md)**, 전체 변경 내역은 [CHANGELOG](CHANGELOG.md).
 
 | 버전 | 내용 |
 |---|---|
+| **0.5.0** | live 표면 보강 — opt-in LLM judge, Stitch 공식 MCP, Pomelli campaign 표면, Flow Music stems/template music video 실행기 |
 | **0.4.0** | 생성 오케스트레이션 — `campaign`/`site` spec pipeline, deterministic `eval`, Flow Music 고급 작업 fail-closed 표면 |
 | **0.3.0** | `gemflow extract` — Flow **Image Extract**(Nano Banana 3)로 이미지를 배경판 + 투명 레이어로 분리 · MCP `gemflow_image_extract` |
 | 0.2.2 | gflow MCP 프로세스도 **하나만** 공유(`/gflow/mcp`) · 죽으면/업데이트되면 자동 재시작 |
@@ -57,8 +58,8 @@
 | 🧩 **레이어 분리** | `gemflow extract`가 이미지를 배경판 + 투명 레이어 PNG로 나눕니다(Flow Image Extract, Nano Banana 3). |
 | 🌄 **패럴랙스 사이트** | `gemflow parallax`가 Flow의 투명 레이어(배경·중경·전경)로 스크롤 연동 2.5D 사이트를 만듭니다. API 키·비용 승인이 필요 없습니다. |
 | 🧭 **캠페인·랜딩 pipeline** | `gemflow campaign`이 이미지·영상·음악 에셋 묶음을, `gemflow site`가 정적 랜딩페이지를 spec 기반으로 만듭니다. `plan`/`--dry-run`은 생성하지 않습니다. |
-| 🧪 **deterministic eval** | `gemflow eval`이 프롬프트·모델·라우팅 변경 전후를 파일 형식, 크기, 알파, 해상도, 길이, 사이드카 계보로 비교합니다. LLM judge는 아직 실행하지 않습니다. |
-| 🎛️ **Flow Music 고급 표면** | `music-edit` `music-cover` `music-extend` `music-stems` `music-video` 명령 계약을 추가했지만, 크레딧을 쓰는 클릭은 학습된 UI 계약과 별도 실행 승인이 있기 전까지 fail-closed입니다. |
+| 🧪 **eval + opt-in judge** | `gemflow eval`은 deterministic 검사가 기본이고, `--judge`를 명시할 때만 Gemini multimodal judge를 호출합니다. |
+| 🎛️ **Flow Music 고급 작업** | `music-stems --execute`와 template 기반 `music-video --execute`는 계약 통과 시 실제 실행합니다. `edit`/`cover`/`extend`는 아직 fail-closed입니다. |
 | 🛡️ **비용 승인 게이트** | 유료 API 호출은 **요청 1건당 승인 1건, 호출 1회**입니다. 비대화형이면 호출하지 않고 승인 요청만 냅니다. |
 | 👥 **여러 계정, 우선순위 순서** | 등록한 계정의 구독 경로를 첫 계정부터 모두 쓴 뒤 다음 계정으로 넘어갑니다. 계정 이름은 코드에 박혀 있지 않습니다. |
 | 🔌 **CLI + MCP** | 사람은 `gemflow`로, 에이전트는 MCP 도구로 씁니다(생성·승인·작업·레이어 분리·NotebookLM·패럴랙스). 세션이 많으면 HTTP **중앙 서버 1개**로 운영합니다. |
@@ -273,13 +274,19 @@ gemflow eval plan eval-suite.json
 gemflow eval run eval-suite.json --out ./evals/run1                 # dry-run
 gemflow eval run eval-suite.json --out ./evals/run2 --execute       # 명시 시에만 생성
 gemflow eval run eval-suite.json --out ./evals/reuse --artifacts ./artifacts
+gemflow eval run eval-suite.json --artifacts ./artifacts --judge      # 명시 시에만 LLM judge 호출
 
-# Flow Music 고급 작업 표면 (현재는 계약 검증 후 fail-closed, 크레딧 사용 클릭 없음)
+# Stitch/Pomelli live 표면 (Stitch는 STITCH_API_KEY 또는 STITCH_ACCESS_TOKEN 필요)
+gemflow stitch list-projects
+gemflow stitch generate --project-id <id> --prompt "landing page" --out ./stitch
+gemflow pomelli campaign "campaign brief" --out ./pomelli --execute
+
+# Flow Music 고급 작업 (기본 dry-run/fail-closed, --execute만 서버 작업 시작)
 gemflow music-edit <song> "베이스를 더 펀치하게" [--json]
 gemflow music-cover <song> --style "acoustic folk"
 gemflow music-extend <song> --part outro
-gemflow music-stems <song>
-gemflow music-video <song> "네온 도시를 걷는 가수"
+gemflow music-stems <song-url-or-uuid> --execute --out ./stems
+gemflow music-video <song-url-or-uuid> "Simple" --execute --out ./video
 gemflow accounts list | add NAME [--gflow-profile P] | remove NAME   # 계정 등록 관리 (순서 = 우선순위)
 gemflow auth import --account NAME       # Gemini 웹: 로그인된 gflow 프로필 복사 + 계정 등록
 gemflow auth login --account NAME        # Gemini 웹: 직접 로그인 (Chrome 창) + 계정 등록
@@ -327,7 +334,7 @@ WantedBy=default.target
 "gflow": { "url": "http://127.0.0.1:18792/gflow/mcp", "timeout": 1800 }
 ```
 
-- 도구: `gemflow_music|image|video|image_upscale|image_extract|approve|job|retry|quota|usage|spend`, NotebookLM `gemflow_make|studio_job|studio_list`, 패럴랙스 `gemflow_parallax_plan|build|status`, 오케스트레이션 `gemflow_eval_validate|eval_plan|eval_run` `gemflow_campaign_plan|campaign_build` `gemflow_site_plan|site_build`, Flow Music 고급 표면 `gemflow_music_edit|music_cover|music_extend|music_stems|music_video`.
+- 도구: `gemflow_music|image|video|image_upscale|image_extract|approve|job|retry|quota|usage|spend`, NotebookLM `gemflow_make|studio_job|studio_list`, 패럴랙스 `gemflow_parallax_plan|build|status`, 오케스트레이션 `gemflow_eval_validate|eval_plan|eval_run` `gemflow_campaign_plan|campaign_build` `gemflow_site_plan|site_build`, live 표면 `gemflow_stitch_*` `gemflow_pomelli_campaign`, Flow Music 고급 표면 `gemflow_music_edit|music_cover|music_extend|music_stems|music_video`.
 - 생성 도구는 결과가 나올 때까지 최대 150초 기다립니다. 그 안에 끝나지 않으면 `status: running`과 `job_id`를 돌려주므로, `gemflow_job`으로 이어서 확인하면 됩니다.
 - 같은 요청이 이미 진행 중이면 새로 만들지 않고 기존 `job_id`를 돌려줍니다(한도 중복 소모 방지).
 - 클라이언트 연결이 끊겨도 진행 중인 생성은 끝까지 진행되고 결과는 DB와 파일에 남습니다.
@@ -403,7 +410,7 @@ flowchart TD
 
 ```bash
 uv sync
-uv run pytest -q                              # 410 tests (실제 브라우저·유료 API는 쓰지 않음)
+uv run pytest -q                              # 456 tests (실제 브라우저·유료 API는 쓰지 않음)
 uv run python scripts/make_readme_assets.py   # 이 문서의 배너·스크린샷 다시 만들기
 ```
 
@@ -419,10 +426,13 @@ src/gemflow/
 ├── notebook.py      NotebookLM(nlm) 파이프라인: 의도 판정 · 단계 저장/재개 · 흑백 PDF 변환
 ├── parallax.py      Flow 투명 레이어 → WebP → 스크롤 패럴랙스 사이트
 ├── evaluate.py      deterministic eval harness (파일·알파·ffprobe·계보 검사)
+├── judge.py         opt-in Gemini multimodal judge
 ├── campaign.py      마케팅 asset spec → 음악/이미지/영상 재개 가능한 생성
 ├── site.py          site spec → 이미지 생성 + 정적 랜딩페이지
-├── music_ops.py     Flow Music 고급 작업 요청/검증/fail-closed 결과
-├── surface_adapters.py Pomelli·Stitch 외부 표면 어댑터 계약(현재 실행 없음)
+├── music_ops.py     Flow Music 고급 작업 요청/검증/실행 결과
+├── stitch.py        Stitch 공식 MCP client/artifact 저장
+├── pomelli.py       Pomelli campaign 브라우저 계약(execute 필요)
+├── surface_adapters.py Pomelli·Stitch 외부 표면 어댑터 계약
 ├── alpha.py         투명 PNG 알파 검사
 ├── extract.py       Flow Image Extract(레이어 분리): 앱 SDK 호출 · 레이어 저장
 ├── providers/

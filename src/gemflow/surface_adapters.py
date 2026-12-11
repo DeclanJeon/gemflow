@@ -21,18 +21,40 @@ class UnsupportedSurfaceAdapter:
                 "brief": brief}
 
 
-def pomelli_adapter() -> UnsupportedSurfaceAdapter:
-    return UnsupportedSurfaceAdapter(
-        "pomelli", "Pomelli",
-        "공식 API가 확인되지 않아 브랜드 DNA·캠페인 생성을 직접 자동화하지 않음",
-    )
+class PomelliSurfaceAdapter:
+    name = "pomelli"
+    label = "Pomelli"
+
+    def capabilities(self) -> dict:
+        return {"adapter": self.name, "label": self.label, "automation": "browser-contract",
+                "reason": "공식 API는 없지만 role/text 계약 기반 campaign brief 표면 구현",
+                "execution": "execute 옵션 필요; 공유/게시는 금지"}
+
+    def plan(self, brief: str) -> dict:
+        return {"status": "ready", "adapter": self.name,
+                "detail": "dry-run 후 execute로 campaign brief 생성 — role/text 계약 불일치 시 fail-closed", "brief": brief}
 
 
-def stitch_adapter() -> UnsupportedSurfaceAdapter:
-    return UnsupportedSurfaceAdapter(
-        "stitch", "Stitch",
-        "공식 API가 확인되지 않아 UI 캔버스 생성을 직접 자동화하지 않음",
-    )
+def pomelli_adapter() -> PomelliSurfaceAdapter:
+    return PomelliSurfaceAdapter()
+
+
+class StitchSurfaceAdapter:
+    name = "stitch"
+    label = "Stitch"
+
+    def capabilities(self) -> dict:
+        return {"adapter": self.name, "label": self.label, "automation": "official-api",
+                "reason": "공식 Stitch MCP API 사용 — STITCH_API_KEY 또는 STITCH_ACCESS_TOKEN 필요",
+                "execution": "cli/mcp stitch 명령"}
+
+    def plan(self, brief: str) -> dict:
+        return {"status": "ready", "adapter": self.name,
+                "detail": "gemflow stitch generate --project-id ID --prompt ... --out DIR", "brief": brief}
+
+
+def stitch_adapter() -> StitchSurfaceAdapter:
+    return StitchSurfaceAdapter()
 
 
 def available_adapters() -> dict[str, UnsupportedSurfaceAdapter]:

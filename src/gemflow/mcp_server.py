@@ -150,42 +150,50 @@ async def gemflow_music(prompt: str, clip: bool = False, image_refs: list[str] |
 
 
 def _run_music_op(operation: str, target: str, instruction: str = "", style: str | None = None,
-                  part: str | None = None, account: str | None = None) -> str:
+                  part: str | None = None, account: str | None = None, execute: bool = False,
+                  out_dir: str | None = None) -> str:
+    from pathlib import Path
+
     from gemflow.config import Settings
     from gemflow.music_ops import MusicOpRequest, outcome_dict
     from gemflow.providers.flow_music.driver import FlowMusicProvider
 
     try:
-        req = MusicOpRequest.from_values(operation, target, instruction=instruction, style=style, part=part)
+        req = MusicOpRequest.from_values(operation, target, instruction=instruction, style=style, part=part, execute=execute)
     except ValueError as e:
         return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
-    out = FlowMusicProvider(Settings.load()).operation(req, account, None)
+    out = FlowMusicProvider(Settings.load()).operation(req, account, Path(out_dir) if out_dir else None)
     return json.dumps(outcome_dict(out), ensure_ascii=False)
 
 
 @server.tool(description="Flow Music 곡 편집 명령 표면. 현재는 UI 계약만 검증하고 크레딧을 쓰는 클릭은 하지 않는다.")
-async def gemflow_music_edit(target: str, instruction: str, account: str | None = None) -> str:
-    return _run_music_op("edit", target, instruction=instruction, account=account)
+async def gemflow_music_edit(target: str, instruction: str, account: str | None = None, execute: bool = False,
+                             out_dir: str | None = None) -> str:
+    return _run_music_op("edit", target, instruction=instruction, account=account, execute=execute, out_dir=out_dir)
 
 
 @server.tool(description="Flow Music 커버 명령 표면. 현재는 UI 계약만 검증하고 크레딧을 쓰는 클릭은 하지 않는다.")
-async def gemflow_music_cover(target: str, style: str, account: str | None = None) -> str:
-    return _run_music_op("cover", target, style=style, account=account)
+async def gemflow_music_cover(target: str, style: str, account: str | None = None, execute: bool = False,
+                              out_dir: str | None = None) -> str:
+    return _run_music_op("cover", target, style=style, account=account, execute=execute, out_dir=out_dir)
 
 
 @server.tool(description="Flow Music 연장 명령 표면. 현재는 UI 계약만 검증하고 크레딧을 쓰는 클릭은 하지 않는다.")
-async def gemflow_music_extend(target: str, part: str = "outro", account: str | None = None) -> str:
-    return _run_music_op("extend", target, part=part, account=account)
+async def gemflow_music_extend(target: str, part: str = "outro", account: str | None = None, execute: bool = False,
+                               out_dir: str | None = None) -> str:
+    return _run_music_op("extend", target, part=part, account=account, execute=execute, out_dir=out_dir)
 
 
 @server.tool(description="Flow Music 스템 명령 표면. 현재는 UI 계약만 검증하고 크레딧을 쓰는 클릭은 하지 않는다.")
-async def gemflow_music_stems(target: str, account: str | None = None) -> str:
-    return _run_music_op("stems", target, account=account)
+async def gemflow_music_stems(target: str, account: str | None = None, execute: bool = False,
+                              out_dir: str | None = None) -> str:
+    return _run_music_op("stems", target, account=account, execute=execute, out_dir=out_dir)
 
 
 @server.tool(description="Flow Music 뮤직비디오 명령 표면. 현재는 UI 계약만 검증하고 크레딧을 쓰는 클릭은 하지 않는다.")
-async def gemflow_music_video(target: str, instruction: str, account: str | None = None) -> str:
-    return _run_music_op("music_video", target, instruction=instruction, account=account)
+async def gemflow_music_video(target: str, instruction: str, account: str | None = None, execute: bool = False,
+                              out_dir: str | None = None) -> str:
+    return _run_music_op("music_video", target, instruction=instruction, account=account, execute=execute, out_dir=out_dir)
 
 
 @server.tool(description="이미지 생성 (Flow의 Nano Banana 3 → 소진 시 승인 후 Nano Banana API). refs는 로컬 파일 또는 Flow 미디어 "
@@ -267,6 +275,83 @@ async def gemflow_spend() -> str:
     return json.dumps(_service().spend(), ensure_ascii=False)
 
 
+def _stitch_client():
+    from gemflow.stitch import StitchClient
+
+    return StitchClient.from_env()
+
+
+@server.tool(description="Google Stitch 공식 MCP/API로 프로젝트 목록을 조회한다. STITCH_API_KEY 또는 STITCH_ACCESS_TOKEN이 필요하다.")
+async def gemflow_stitch_list_projects() -> str:
+    try:
+        result = await asyncio.to_thread(_stitch_client().list_projects)
+    except Exception as e:  # noqa: BLE001 - return tool-level error JSON
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps(result, ensure_ascii=False)
+
+
+@server.tool(description="Google Stitch 프로젝트를 생성한다. 화면 생성은 하지 않는다.")
+async def gemflow_stitch_create_project(title: str) -> str:
+    try:
+        result = await asyncio.to_thread(_stitch_client().create_project, title)
+    except Exception as e:  # noqa: BLE001
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps(result, ensure_ascii=False)
+
+
+@server.tool(description="Google Stitch 화면을 생성하고 HTML/screenshot/provenance를 out_dir에 저장한다. 생성에 몇 분 걸릴 수 있으며 자동 재시도하지 않는다.")
+async def gemflow_stitch_generate(project_id: str, prompt: str, out_dir: str, device_type: str = "DESKTOP",
+                                  model_id: str | None = None, design_system: str | None = None) -> str:
+    from pathlib import Path
+
+    from gemflow.stitch import artifact_summary, save_screen_artifacts
+
+    try:
+        payload = await asyncio.to_thread(_stitch_client().generate_screen, project_id, prompt, device_type,
+                                          model_id, design_system)
+        files = await asyncio.to_thread(save_screen_artifacts, payload, Path(out_dir))
+        result = artifact_summary(payload, files)
+    except Exception as e:  # noqa: BLE001
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps(result, ensure_ascii=False)
+
+
+@server.tool(description="기존 Google Stitch screen을 조회해 HTML/screenshot/provenance를 out_dir에 저장한다.")
+async def gemflow_stitch_get_screen(screen_name: str, out_dir: str) -> str:
+    from pathlib import Path
+
+    from gemflow.stitch import artifact_summary, save_screen_artifacts
+
+    try:
+        payload = await asyncio.to_thread(_stitch_client().get_screen, screen_name)
+        files = await asyncio.to_thread(save_screen_artifacts, payload, Path(out_dir))
+        result = artifact_summary(payload, files)
+    except Exception as e:  # noqa: BLE001
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps(result, ensure_ascii=False)
+
+
+def _pomelli_runner():
+    from gemflow.pomelli import playwright_campaign_runner
+
+    return playwright_campaign_runner
+
+
+@server.tool(description="Pomelli campaign brief를 만든다. 공식 API가 없어 브라우저 계약을 사용하며 execute=true일 때만 실제 계정에서 생성을 시작한다. 공유/게시는 하지 않는다.")
+async def gemflow_pomelli_campaign(brief: str, out_dir: str, aspect: str | None = None,
+                                   account: str | None = None, execute: bool = False) -> str:
+    from pathlib import Path
+
+    from gemflow.pomelli import PomelliCampaignRequest, run_campaign
+
+    try:
+        req = PomelliCampaignRequest(brief, aspect=aspect, account=account, execute=execute)
+        result = await asyncio.to_thread(run_campaign, req, Path(out_dir), _pomelli_runner() if execute else None)
+    except ValueError as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    return json.dumps(result, ensure_ascii=False)
+
+
 @server.tool(description="생성 품질 회귀 eval suite를 검증한다. 생성·과금 없음.")
 async def gemflow_eval_validate(suite: dict) -> str:
     from gemflow import evaluate as ev
@@ -293,7 +378,7 @@ async def gemflow_eval_plan(suite: dict) -> str:
 @server.tool(description="생성 품질 회귀 eval을 실행한다. 기본은 dry-run. execute=true일 때만 실제 생성하며 "
              "needs_approval은 자동 승인하지 않고 held로 기록한다. artifacts를 주면 기존 파일만 재채점한다.")
 async def gemflow_eval_run(suite: dict, out_dir: str, execute: bool = False, artifacts: str | None = None,
-                           account: str | None = None) -> str:
+                           account: str | None = None, judge: bool = False, judge_model: str | None = None) -> str:
     from pathlib import Path
 
     from gemflow import evaluate as ev
@@ -303,8 +388,9 @@ async def gemflow_eval_run(suite: dict, out_dir: str, execute: bool = False, art
         if execute and artifacts:
             raise ValueError("execute와 artifacts는 동시에 사용할 수 없음")
         submitter = ev.service_submitter(_service_obj(), account) if execute else None
+        judge_obj = ev.configured_judge(s, enabled=judge, model=judge_model)
         report = await asyncio.to_thread(ev.run_suite, s, Path(out_dir), submitter, execute,
-                                         Path(artifacts) if artifacts else None)
+                                         Path(artifacts) if artifacts else None, judge_obj)
     except ValueError as e:
         return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
     return json.dumps(report, ensure_ascii=False)

@@ -1,0 +1,88 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from gemflow.pomelli import (
+    PomelliCampaignRequest,
+    PomelliError,
+    browser_contract,
+    plan_campaign,
+    run_campaign,
+    validate_aspect,
+)
+
+
+def test_request_validation_rejects_empty_brief_and_bad_aspect():
+    with pytest.raises(ValueError, match="brief"):
+        PomelliCampaignRequest("  ").validate()
+    with pytest.raises(ValueError, match="aspect"):
+        PomelliCampaignRequest("AI music launch", aspect="bad").validate()
+    assert validate_aspect("9:16") == "9:16"
+
+
+def test_browser_contract_is_fail_closed_and_has_no_publish_or_share_actions():
+    contract = browser_contract()
+    assert contract["surface"] == "pomelli"
+    assert contract["controls"]["brief_input"]["placeholder"] == "Describe the campaign you want to create"
+    assert contract["controls"]["generate_brief"]["aria_label"] == "Generate Brief"
+    forbidden = json.dumps(contract["controls"]).lower()
+    for word in ["publish", "share", "instagram", "google ads"]:
+        assert word not in forbidden
+
+
+def test_plan_campaign_is_dry_run_and_does_not_execute():
+    req = PomelliCampaignRequest("AI music app launch", aspect="1:1")
+    plan = plan_campaign(req)
+    assert plan["status"] == "dry-run"
+    assert plan["surface"] == "pomelli"
+    assert plan["execute_required"] is True
+    assert plan["brief"] == "AI music app launch"
+
+
+def test_run_campaign_without_execute_never_calls_runner(tmp_path):
+    calls = []
+    req = PomelliCampaignRequest("AI music app launch")
+    result = run_campaign(req, tmp_path, runner=lambda *args: calls.append(args))
+    assert result["status"] == "dry-run" and calls == []
+    assert not (tmp_path / "pomelli-report.json").exists()
+
+
+def test_run_campaign_execute_uses_runner_and_writes_report(tmp_path):
+    req = PomelliCampaignRequest("AI music app launch", aspect="9:16", execute=True)
+
+    def runner(request, out_dir):
+        assert request.aspect == "9:16"
+        return {"status": "succeeded", "campaign_title": "Launch", "detail": "brief captured"}
+
+    result = run_campaign(req, tmp_path, runner=runner)
+    assert result["status"] == "succeeded"
+    report = json.loads((tmp_path / "pomelli-report.json").read_text())
+    assert report["campaign_title"] == "Launch" and report["surface"] == "pomelli"
+
+
+def test_run_campaign_runner_error_is_reported_not_raised(tmp_path):
+    req = PomelliCampaignRequest("AI music app launch", execute=True)
+
+    def runner(request, out_dir):
+        raise PomelliError("UI contract mismatch")
+
+    result = run_campaign(req, tmp_path, runner=runner)
+    assert result["status"] == "error" and "UI contract" in result["detail"]
+
+
+def test_browser_contract_uses_live_aspect_ratio_labels():
+    actions = browser_contract()["actions"]
+    assert actions["aspect_1_1"] == "Square (1:1)"
+    assert actions["aspect_4_5"] == "Feed (4:5)"
+    assert actions["aspect_9_16"] == "Story (9:16)"
+
+
+def test_network_event_redacts_query_and_keeps_only_post_shape():
+    from gemflow.pomelli import network_event
+
+    assert network_event("POST", "https://labs.google.com/u/0/pomelli/api/generate?authuser=0&key=secret") == {
+        "method": "POST", "host": "labs.google.com", "path": "/u/0/pomelli/api/generate",
+    }
+    assert network_event("GET", "https://labs.google.com/u/0/pomelli/?authuser=0") is None
+    assert network_event("POST", "https://example.com/post?x=1") is None
