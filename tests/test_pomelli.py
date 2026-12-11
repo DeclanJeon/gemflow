@@ -162,3 +162,13 @@ def test_run_campaign_preserves_pending_runner_result_in_report(tmp_path):
     report = json.loads((tmp_path / "pomelli-report.json").read_text())
     assert result["status"] == "pending"
     assert report["url"].endswith("/campaigns/test")
+
+
+def test_generation_submission_detection_ignores_passive_log_posts():
+    from gemflow.pomelli import generation_request_submitted
+
+    passive = [{"path": "/log"}, {"path": "/csp/proto/abc"}]
+    generated = passive + [{"path": "/$rpc/google.internal.labs.sage.v1.LabsSageService/GenerateCampaignIdeas"}]
+    assert not generation_request_submitted(passive, baseline_count=0)
+    assert generation_request_submitted(generated, baseline_count=0)
+    assert not generation_request_submitted(generated, baseline_count=len(generated))

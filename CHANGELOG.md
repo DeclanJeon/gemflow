@@ -3,7 +3,7 @@
 ## 0.5.1 — 2026-12-12
 - Flow Music `music_video`는 live recon 기준 실제 template 카드명(`Simple`, `Modern`, `Player`, `Social video`, `Music video`)을 사용하고, 서버 생성 실패를 non-retryable `Transient`로 분류하며, 다운로드한 stems/music video에 provenance sidecar를 남깁니다.
 - Flow Music library/direct song 화면에서 곡별 More options 메뉴가 보이면 로그인 탐지 false-negative 없이 operation 계약을 검사합니다.
-- Pomelli는 공식 문서의 two-phase 흐름(`Generate Brief` → brief 검토/`Confirm` → creative 생성)을 따라가고, `Add creative` 문구만으로 완료 판정하지 않습니다. 진행 문구와 disabled Share가 남아 있으면 `creative_pending`으로 유지하며, POST가 이미 제출된 timeout은 재시도 가능한 오류가 아니라 `pending` 결과와 campaign URL을 남깁니다.
+- Pomelli는 공식 문서의 two-phase 흐름(`Generate Brief` → brief 검토/`Confirm` → creative 생성)을 따라가고, `Add creative` 문구만으로 완료 판정하지 않습니다. 진행 문구와 disabled Share가 남아 있으면 `creative_pending`으로 유지하며, 실제 generation RPC가 이미 제출된 timeout은 재시도 가능한 오류가 아니라 `pending` 결과와 campaign URL을 남기고, passive log/telemetry POST는 제출 evidence로 취급하지 않습니다.
 - Pomelli aspect는 live campaign composer에 확인된 `1:1`, `4:5`, `9:16`만 받고, POST response status를 credential 없이 diagnostics에 남깁니다.
 - Gemini judge는 환경변수뿐 아니라 `~/.config/gemflow/.env`의 `GEMINI_API_KEY`/`GOOGLE_API_KEY`도 읽습니다.
 

@@ -116,6 +116,12 @@ def campaign_phase(body: str, url: str, before_url: str, *, card_count: int, bas
     return "generating_brief"
 
 
+def generation_request_submitted(posts: list[dict], baseline_count: int) -> bool:
+    """Detect actual generation RPCs while ignoring passive logging/telemetry POSTs."""
+    markers = ("GenerateCampaignIdeas", "GenerateCampaign")
+    return any(any(marker in post.get("path", "") for marker in markers) for post in posts[baseline_count:])
+
+
 def timeout_result_status(submitted: bool) -> str:
     """A submitted POST may continue server-side, so it is pending rather than safely retryable."""
     return "pending" if submitted else "error"
@@ -347,14 +353,14 @@ def playwright_campaign_runner(req: PomelliCampaignRequest, out_dir: Path) -> di
                     confirm.click()
                     confirm_clicked = True
             if not settled:
-                submitted = len(posts) > baseline_posts
+                submitted = generation_request_submitted(posts, baseline_posts)
                 if confirm_clicked:
                     detail = "240초 안에 Pomelli Confirm 후 creative 완료 상태를 확인하지 못함 — 생성이 계속 진행 중일 수 있어 재시도하지 않음"
                 else:
                     detail = "240초 안에 Pomelli Generate Brief 후 Confirm 가능한 brief 상태를 확인하지 못함 — 재시도하지 않음"
                 detail += f"; phase={last_phase}"
                 if not submitted:
-                    detail += "; Generate 클릭 후 POST 신호도 없어 입력/클릭 계약을 재확인해야 함"
+                    detail += "; Generate 클릭 후 generation RPC 신호가 없어 입력/클릭 계약을 재확인해야 함"
                 post_paths = sorted({p["path"] for p in posts[baseline_posts:]})[:8]
                 if post_paths:
                     detail += "; POST " + ",".join(post_paths)
