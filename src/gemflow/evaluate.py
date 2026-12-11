@@ -9,6 +9,7 @@ import subprocess
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Protocol, runtime_checkable
 
 from gemflow.alpha import report as alpha_report
 from gemflow.domain import KINDS, GenRequest
@@ -19,6 +20,16 @@ REQUEST_FIELDS = {
     "transparent",
 }
 MEDIA_EXPECT_KEYS = {"min_duration", "max_duration", "width", "height", "min_width", "min_height", "min_fps"}
+
+
+@runtime_checkable
+class Judge(Protocol):
+    def evaluate(self, *, kind: str, files: list[Path], prompt: str, expect: dict) -> dict: ...
+
+
+class NotConfiguredJudge:
+    def evaluate(self, *, kind: str, files: list[Path], prompt: str, expect: dict) -> dict:
+        return {"status": "not_configured", "detail": "LLM judge는 아직 설정되지 않음"}
 
 
 @dataclass(frozen=True)

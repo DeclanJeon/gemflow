@@ -151,3 +151,10 @@ def test_execute_success_copies_files_and_evaluates(tmp_path):
     assert row["status"] == "pass" and row["route"] == "flow:main"
     copied = Path(row["files"][0])
     assert copied.is_file() and copied.parent.parent.parent == tmp_path / "eval" / "cases"
+
+
+def test_llm_judge_interface_is_present_but_not_configured(tmp_path):
+    judge = ev.NotConfiguredJudge()
+    result = judge.evaluate(kind="image", files=[png(tmp_path / "x.png")], prompt="cat", expect={})
+    assert result["status"] == "not_configured"
+    assert isinstance(judge, ev.Judge)
