@@ -111,6 +111,81 @@ def music(prompt, clip, refs, model, via, account, as_json):
          via, account, as_json)
 
 
+def _emit_music_op(out, as_json: bool) -> None:
+    from gemflow.music_ops import outcome_dict
+
+    d = outcome_dict(out)
+    if as_json:
+        click.echo(json.dumps(d, ensure_ascii=False, indent=2))
+    else:
+        click.echo(f"[{d['status']}] {d.get('detail') or '완료'}")
+        for f in d.get("files") or []:
+            click.echo(f"  {f}")
+    sys.exit(0 if d["status"] == "succeeded" else 1)
+
+
+def _music_op(operation: str, target: str, instruction: str = "", style=None, part=None, account=None, as_json=False):
+    from gemflow.config import Settings
+    from gemflow.music_ops import MusicOpRequest
+    from gemflow.providers.flow_music.driver import FlowMusicProvider
+
+    try:
+        req = MusicOpRequest.from_values(operation, target, instruction=instruction, style=style, part=part)
+    except ValueError as e:
+        raise click.UsageError(str(e)) from None
+    out = FlowMusicProvider(Settings.load()).operation(req, account, None)
+    _emit_music_op(out, as_json)
+
+
+@main.command("music-edit")
+@click.argument("target")
+@click.argument("instruction")
+@click.option("--account", default=None)
+@click.option("--json", "as_json", is_flag=True)
+def music_edit(target, instruction, account, as_json):
+    """Flow Music 곡 편집 명령 표면 (현재는 계약 검증 후 fail-closed)."""
+    _music_op("edit", target, instruction=instruction, account=account, as_json=as_json)
+
+
+@main.command("music-cover")
+@click.argument("target")
+@click.option("--style", required=True)
+@click.option("--account", default=None)
+@click.option("--json", "as_json", is_flag=True)
+def music_cover(target, style, account, as_json):
+    """Flow Music 커버 명령 표면 (현재는 계약 검증 후 fail-closed)."""
+    _music_op("cover", target, style=style, account=account, as_json=as_json)
+
+
+@main.command("music-extend")
+@click.argument("target")
+@click.option("--part", default="outro", show_default=True)
+@click.option("--account", default=None)
+@click.option("--json", "as_json", is_flag=True)
+def music_extend(target, part, account, as_json):
+    """Flow Music 연장 명령 표면 (현재는 계약 검증 후 fail-closed)."""
+    _music_op("extend", target, part=part, account=account, as_json=as_json)
+
+
+@main.command("music-stems")
+@click.argument("target")
+@click.option("--account", default=None)
+@click.option("--json", "as_json", is_flag=True)
+def music_stems(target, account, as_json):
+    """Flow Music 스템 명령 표면 (현재는 계약 검증 후 fail-closed)."""
+    _music_op("stems", target, account=account, as_json=as_json)
+
+
+@main.command("music-video")
+@click.argument("target")
+@click.argument("instruction")
+@click.option("--account", default=None)
+@click.option("--json", "as_json", is_flag=True)
+def music_video(target, instruction, account, as_json):
+    """Flow Music 뮤직비디오 명령 표면 (현재는 계약 검증 후 fail-closed)."""
+    _music_op("music_video", target, instruction=instruction, account=account, as_json=as_json)
+
+
 @main.command()
 @click.argument("prompt")
 @click.option("--ref", "refs", multiple=True,

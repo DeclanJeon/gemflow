@@ -149,6 +149,45 @@ async def gemflow_music(prompt: str, clip: bool = False, image_refs: list[str] |
                          via, account)
 
 
+def _run_music_op(operation: str, target: str, instruction: str = "", style: str | None = None,
+                  part: str | None = None, account: str | None = None) -> str:
+    from gemflow.config import Settings
+    from gemflow.music_ops import MusicOpRequest, outcome_dict
+    from gemflow.providers.flow_music.driver import FlowMusicProvider
+
+    try:
+        req = MusicOpRequest.from_values(operation, target, instruction=instruction, style=style, part=part)
+    except ValueError as e:
+        return json.dumps({"status": "error", "detail": str(e)}, ensure_ascii=False)
+    out = FlowMusicProvider(Settings.load()).operation(req, account, None)
+    return json.dumps(outcome_dict(out), ensure_ascii=False)
+
+
+@server.tool(description="Flow Music 곡 편집 명령 표면. 현재는 UI 계약만 검증하고 크레딧을 쓰는 클릭은 하지 않는다.")
+async def gemflow_music_edit(target: str, instruction: str, account: str | None = None) -> str:
+    return _run_music_op("edit", target, instruction=instruction, account=account)
+
+
+@server.tool(description="Flow Music 커버 명령 표면. 현재는 UI 계약만 검증하고 크레딧을 쓰는 클릭은 하지 않는다.")
+async def gemflow_music_cover(target: str, style: str, account: str | None = None) -> str:
+    return _run_music_op("cover", target, style=style, account=account)
+
+
+@server.tool(description="Flow Music 연장 명령 표면. 현재는 UI 계약만 검증하고 크레딧을 쓰는 클릭은 하지 않는다.")
+async def gemflow_music_extend(target: str, part: str = "outro", account: str | None = None) -> str:
+    return _run_music_op("extend", target, part=part, account=account)
+
+
+@server.tool(description="Flow Music 스템 명령 표면. 현재는 UI 계약만 검증하고 크레딧을 쓰는 클릭은 하지 않는다.")
+async def gemflow_music_stems(target: str, account: str | None = None) -> str:
+    return _run_music_op("stems", target, account=account)
+
+
+@server.tool(description="Flow Music 뮤직비디오 명령 표면. 현재는 UI 계약만 검증하고 크레딧을 쓰는 클릭은 하지 않는다.")
+async def gemflow_music_video(target: str, instruction: str, account: str | None = None) -> str:
+    return _run_music_op("music_video", target, instruction=instruction, account=account)
+
+
 @server.tool(description="이미지 생성 (Flow의 Nano Banana 3 → 소진 시 승인 후 Nano Banana API). refs는 로컬 파일 또는 Flow 미디어 "
              "UUID(최대 14장), thinking은 low/medium/high, project는 같은 Flow 프로젝트에서 이어 만들 때, "
              "characters는 저장된 Flow 캐릭터 ID, transparent=true면 투명 배경 RGBA PNG(알파 검사). 프롬프트에 @이름으로 저장 캐릭터를 부를 수 있다. " + APPROVAL_RULE)

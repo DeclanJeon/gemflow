@@ -106,6 +106,27 @@ class FlowMusicProvider:
         except Exception as e:  # noqa: BLE001 - browser failures classify as drift; never fall through silently
             return UiDrift(f"Flow Music 자동화 실패: {type(e).__name__}: {str(e)[:300]}")
 
+
+    def operation(self, req, account: str | None = None, out_dir: Path | None = None) -> Outcome:
+        """Validate the advanced-operation contract surface without clicking or spending credits."""
+        from gemflow.music_ops import required_actions
+
+        account = account or (self.settings.accounts[0] if self.settings.accounts else None)
+        if not account:
+            return Unsupported("계정이 없습니다 — gemflow auth login --surface flow_music --account NAME")
+        if not (browser.profile_dir(account) / "Default").exists():
+            return AuthRequired(f"Flow Music 프로필 없음 — `gemflow auth login --surface flow_music --account {account}`")
+        contract = ContractStore(self.contract_path).load()
+        if contract is None:
+            return UiDrift("Flow Music UI 계약이 없음 — `gemflow flowmusic recon` 실행")
+        missing = sorted(action for action in required_actions(req) if action not in (contract.get("actions") or {}))
+        if missing:
+            return UiDrift("Flow Music 고급 작업 계약 부족: " + ", ".join(missing) + " — recon 필요")
+        return Unsupported(
+            f"{req.operation} 실행 경로는 아직 활성화되지 않음 — 학습된 role+accessible-name 계약은 있지만 "
+            "크레딧을 쓰는 클릭은 live recon과 별도 실행 승인 후에만 열 수 있음"
+        )
+
     def _pace(self, account: str) -> None:
         lo, hi = self.settings.submit_jitter_s
         browser.pace(account, lo, hi)
