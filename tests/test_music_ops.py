@@ -28,12 +28,75 @@ def test_music_op_request_validation():
         MusicOpRequest.from_values("music_video", "song-1")
 
 
+def test_music_op_execute_defaults_false_and_can_be_enabled():
+    req = MusicOpRequest.from_values("stems", "song-1")
+    assert req.execute is False
+    req = MusicOpRequest.from_values("stems", "song-1", execute=True)
+    assert req.execute is True
+
+
+def test_select_more_options_label_matches_exact_or_unique_substring():
+    from gemflow.providers.flow_music.operations import select_more_options_label
+
+    labels = ["More options for Alpha", "More options for Beta Live", "More options for Beta Studio"]
+    assert select_more_options_label(labels, "Alpha") == "More options for Alpha"
+    assert select_more_options_label(labels, "Beta Live") == "More options for Beta Live"
+    with pytest.raises(ValueError, match="여러 곡"):
+        select_more_options_label(labels, "Beta")
+    with pytest.raises(ValueError, match="찾지"):
+        select_more_options_label(labels, "Gamma")
+
+
+def test_operation_without_execute_is_not_delegated_to_runner(tmp_path):
+    contract_path = tmp_path / "contract.json"
+    contract(contract_path, {"composer_input", "submit"})
+    calls = []
+    provider = FlowMusicProvider(S(), contract_path=contract_path,
+                                 operation_runner=lambda *args: calls.append(args))
+    profile = browser.profile_dir("alice") / "Default"
+    profile.mkdir(parents=True, exist_ok=True)
+    out = provider.operation(MusicOpRequest.from_values("stems", "song-1"), "alice", tmp_path / "out")
+    assert isinstance(out, Unsupported) and "--execute" in out.reason
+    assert calls == []
+
+
+def test_stems_execute_delegates_to_runner_and_returns_success(tmp_path):
+    from gemflow.domain import Success
+
+    contract_path = tmp_path / "contract.json"
+    contract(contract_path, {"composer_input", "submit"})
+    calls = []
+
+    def runner(provider, req, account, out_dir):
+        calls.append((req, account, out_dir))
+        return Success(files=[tmp_path / "stems.zip"], meta={"operation": "stems"})
+
+    provider = FlowMusicProvider(S(), contract_path=contract_path, operation_runner=runner)
+    profile = browser.profile_dir("alice") / "Default"
+    profile.mkdir(parents=True, exist_ok=True)
+    req = MusicOpRequest.from_values("stems", "song-1", execute=True)
+    out = provider.operation(req, "alice", tmp_path / "out")
+    assert isinstance(out, Success) and out.files == [tmp_path / "stems.zip"]
+    assert calls and calls[0][0] == req and calls[0][1] == "alice"
+
+
+def test_non_stems_execute_remains_fail_closed_until_recon(tmp_path):
+    contract_path = tmp_path / "contract.json"
+    contract(contract_path, {"composer_input", "submit"})
+    provider = FlowMusicProvider(S(), contract_path=contract_path, operation_runner=lambda *args: None)
+    profile = browser.profile_dir("alice") / "Default"
+    profile.mkdir(parents=True, exist_ok=True)
+    req = MusicOpRequest.from_values("extend", "song-1", execute=True)
+    out = provider.operation(req, "alice", tmp_path / "out")
+    assert isinstance(out, Unsupported) and "recon" in out.reason
+
+
 def test_required_action_mapping():
     assert required_actions(MusicOpRequest.from_values("edit", "s", instruction="x")) == {"composer_input", "submit"}
     assert required_actions(MusicOpRequest.from_values("cover", "s", style="folk")) == {"composer_input", "submit"}
     assert required_actions(MusicOpRequest.from_values("extend", "s")) == {"composer_input", "submit"}
-    assert required_actions(MusicOpRequest.from_values("stems", "s")) == {"get_stems"}
-    assert required_actions(MusicOpRequest.from_values("music_video", "s", instruction="x")) == {"create_video"}
+    assert required_actions(MusicOpRequest.from_values("stems", "s")) == {"composer_input", "submit"}
+    assert required_actions(MusicOpRequest.from_values("music_video", "s", instruction="x")) == {"composer_input", "submit"}
 
 
 def contract(path, actions):
@@ -57,12 +120,8 @@ def test_operation_auth_contract_and_fail_closed_outcomes(tmp_path):
 
     contract(contract_path, {"composer_input", "submit"})
     out = provider.operation(req, "alice", tmp_path / "out")
-    assert isinstance(out, UiDrift) and "get_stems" in out.detail
-
-    contract(contract_path, {"get_stems"})
-    out = provider.operation(req, "alice", tmp_path / "out")
     assert isinstance(out, Unsupported)
-    assert "실행" in out.reason and "recon" in out.reason
+    assert "--execute" in out.reason
 
 
 def test_recon_capture_learns_advanced_music_controls():
@@ -106,6 +165,49 @@ def test_cli_music_ops_emit_structured_fail_closed_json(monkeypatch):
     assert out["status"] == "unsupported" and "not enabled" in out["detail"]
 
 
+def test_cli_music_stems_requires_execute_and_passes_out_dir(monkeypatch, tmp_path):
+    from gemflow.domain import Success
+
+    calls = []
+
+    def fake_operation(self, req, account=None, out_dir=None):
+        calls.append((req, account, out_dir))
+        if not req.execute:
+            return Unsupported("stems은 Flow Music 서버 처리를 시작할 수 있음 — 실제 실행은 --execute 필요")
+        return Success(files=[tmp_path / "stem.wav"], meta={"operation": "stems"})
+
+    monkeypatch.setattr(FlowMusicProvider, "operation", fake_operation)
+    r = CliRunner().invoke(cli.main, ["music-stems", "song-1", "--json"])
+    assert r.exit_code == 1
+    assert "--execute" in json.loads(r.output)["detail"]
+    calls.clear()
+
+    monkeypatch.setattr(FlowMusicProvider, "operation", fake_operation)
+    r = CliRunner().invoke(cli.main, ["music-stems", "song-1", "--execute", "--out", str(tmp_path), "--json"])
+    assert r.exit_code == 0, r.output
+    req, account, out_dir = calls[0]
+    assert req.execute is True and out_dir == tmp_path
+
+
+def test_mcp_music_stems_requires_execute_and_passes_flag(monkeypatch, tmp_path):
+    from gemflow.domain import Success
+
+    calls = []
+
+    def fake_operation(self, req, account=None, out_dir=None):
+        calls.append((req, account, out_dir))
+        if not req.execute:
+            return Unsupported("stems은 Flow Music 서버 처리를 시작할 수 있음 — 실제 실행은 --execute 필요")
+        return Success(files=[tmp_path / "stem.wav"], meta={"operation": "stems"})
+
+    monkeypatch.setattr(FlowMusicProvider, "operation", fake_operation)
+    out = json.loads(asyncio.run(mcp_server.gemflow_music_stems("song-1")))
+    assert out["status"] == "unsupported" and "--execute" in out["detail"]
+    out = json.loads(asyncio.run(mcp_server.gemflow_music_stems("song-1", execute=True, out_dir=str(tmp_path))))
+    assert out["status"] == "succeeded"
+    assert calls and calls[-1][0].execute is True
+
+
 def test_mcp_music_ops_return_structured_fail_closed_json(monkeypatch):
     def fake_operation(self, req, account=None, out_dir=None):
         return Unsupported("advanced execution is not enabled")
@@ -115,3 +217,63 @@ def test_mcp_music_ops_return_structured_fail_closed_json(monkeypatch):
     assert out["status"] == "unsupported" and "not enabled" in out["detail"]
     bad = json.loads(asyncio.run(mcp_server.gemflow_music_edit("song-1", "")))
     assert bad["status"] == "error"
+
+
+def test_flowmusic_target_accepts_song_url_or_uuid():
+    from gemflow.providers.flow_music.operations import target_song_url
+
+    uuid = "4bf6e20f-8ea5-40e5-b8f7-3f8cda11f3af"
+    assert target_song_url(uuid) == f"https://www.flowmusic.app/song/{uuid}"
+    assert target_song_url(f"https://www.flowmusic.app/song/{uuid}?x=1") == f"https://www.flowmusic.app/song/{uuid}"
+    assert target_song_url("song title") is None
+
+
+def test_music_video_template_must_be_explicit_and_known():
+    from gemflow.providers.flow_music.operations import select_video_template
+
+    assert select_video_template("Simple") == "Simple"
+    assert select_video_template("simple lyric visual") == "Simple"
+    assert select_video_template("Modern Player") == "Modern Player"
+    with pytest.raises(ValueError, match="template"):
+        select_video_template("cyberpunk city")
+
+
+def test_music_video_execute_delegates_to_runner(tmp_path):
+    from gemflow.domain import Success
+
+    contract_path = tmp_path / "contract.json"
+    contract(contract_path, {"composer_input", "submit"})
+    calls = []
+
+    def runner(provider, req, account, out_dir):
+        calls.append((req, account, out_dir))
+        return Success(files=[tmp_path / "video.mp4"], meta={"operation": "music_video"})
+
+    provider = FlowMusicProvider(S(), contract_path=contract_path, operation_runner=runner)
+    profile = browser.profile_dir("alice") / "Default"
+    profile.mkdir(parents=True, exist_ok=True)
+    req = MusicOpRequest.from_values("music_video", "4bf6e20f-8ea5-40e5-b8f7-3f8cda11f3af", instruction="Simple", execute=True)
+    out = provider.operation(req, "alice", tmp_path / "out")
+    assert isinstance(out, Success)
+    assert calls and calls[0][0] == req
+
+
+def test_runtime_validated_operations_do_not_require_menu_items_in_cached_landing_contract(tmp_path):
+    from gemflow.domain import Success
+
+    contract_path = tmp_path / "contract.json"
+    contract(contract_path, {"composer_input", "submit"})
+    calls = []
+
+    def runner(provider, req, account, out_dir):
+        calls.append(req.operation)
+        return Success(files=[], meta={"operation": req.operation})
+
+    provider = FlowMusicProvider(S(), contract_path=contract_path, operation_runner=runner)
+    profile = browser.profile_dir("alice") / "Default"
+    profile.mkdir(parents=True, exist_ok=True)
+    out = provider.operation(MusicOpRequest.from_values("stems", "song-1", execute=True), "alice", tmp_path)
+    assert isinstance(out, Success)
+    out = provider.operation(MusicOpRequest.from_values("music_video", "song-1", instruction="Simple", execute=True), "alice", tmp_path)
+    assert isinstance(out, Success)
+    assert calls == ["stems", "music_video"]

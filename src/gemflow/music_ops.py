@@ -18,10 +18,11 @@ class MusicOpRequest:
     instruction: str = ""
     style: str | None = None
     part: str | None = None
+    execute: bool = False
 
     @classmethod
     def from_values(cls, operation: str, target: str, instruction: str = "", style: str | None = None,
-                    part: str | None = None) -> MusicOpRequest:
+                    part: str | None = None, execute: bool = False) -> MusicOpRequest:
         op = operation.strip().replace("-", "_")
         if op not in OPERATIONS:
             raise ValueError(f"지원하지 않는 music operation: {operation!r}")
@@ -37,16 +38,14 @@ class MusicOpRequest:
             raise ValueError("cover에는 style이 필요")
         if op == "extend" and not part:
             part = "outro"
-        return cls(operation=op, target=target, instruction=instruction, style=style, part=part)
+        return cls(operation=op, target=target, instruction=instruction, style=style, part=part, execute=execute)
 
 
 def required_actions(req: MusicOpRequest) -> set[str]:
     if req.operation in {"edit", "cover", "extend"}:
         return {"composer_input", "submit"}
-    if req.operation == "stems":
-        return {"get_stems"}
-    if req.operation == "music_video":
-        return {"create_video"}
+    if req.operation in {"stems", "music_video"}:
+        return {"composer_input", "submit"}
     return set()
 
 

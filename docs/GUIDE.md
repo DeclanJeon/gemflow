@@ -291,7 +291,23 @@ suite 예시:
 - 이미지: Pillow로 width/height/aspect/alpha/transparent 비율.
 - 음악·영상: `ffprobe`가 있으면 duration/해상도/fps를 검사하고 sample rate를 evidence로 남깁니다. 없으면 실패가 아니라 `skipped`입니다.
 - 결과: `results.json`(정본), `report.md`, `cases/<case>/<variant>/`에 복사된 산출물과 `.json` 계보.
-- LLM judge는 인터페이스만 있고 기본값은 `not_configured`입니다. API judge를 쓰는 기능은 아직 없습니다.
+- LLM judge는 기본 비활성화입니다. `--judge`를 붙이거나 suite의 `judge.enabled=true`를 둘 때만 Gemini API를 호출합니다. 결과는 score/rationale/model/usage를 남기고, judge 오류는 deterministic 결과를 덮지 않습니다.
+
+### Stitch / Pomelli live 표면
+
+```bash
+# Stitch 공식 MCP. STITCH_API_KEY 또는 STITCH_ACCESS_TOKEN 필요
+gemflow stitch list-projects --json
+gemflow stitch create-project --title "gemflow test"
+gemflow stitch generate --project-id <id> --prompt "landing page" --out ./stitch
+
+# Pomelli는 공식 API가 없어 브라우저 계약을 사용. --execute만 brief 생성을 시작
+gemflow pomelli campaign "campaign brief" --out ./pomelli              # dry-run, 생성 없음
+gemflow pomelli campaign "campaign brief" --aspect 1:1 --out ./pomelli --execute
+```
+
+- Stitch 결과는 `screen.html`, `screen.png|jpg`, redacted `stitch-response.json`으로 저장합니다.
+- Pomelli는 publish/share/social/ads 버튼을 자동 클릭하지 않습니다. live 실행이 타임아웃되면 중복 생성을 피하기 위해 자동 재시도하지 않습니다.
 
 ### Flow Music 고급 작업 표면
 
@@ -299,11 +315,14 @@ suite 예시:
 gemflow music-edit <song> "베이스를 더 펀치하게" --json
 gemflow music-cover <song> --style "acoustic folk"
 gemflow music-extend <song> --part outro
-gemflow music-stems <song>
-gemflow music-video <song> "네온 도시를 걷는 가수"
+gemflow music-stems <song-url-or-uuid> --execute --out ./stems
+gemflow music-video <song-url-or-uuid> "Simple" --execute --out ./video
 ```
 
-이 명령들은 지금 **실행기가 아니라 안전한 명령/계약 표면**입니다. 로그인 프로필과 학습된 role+accessible-name 계약이 없으면 `auth_required`/`ui_drift`, 계약이 있어도 아직 `unsupported`로 끝납니다. 크레딧을 쓰는 클릭은 live recon과 별도 실행 승인 후에만 열 예정입니다. Pomelli·Stitch 어댑터도 같은 이유로 선언만 있고 실제 외부 UI 자동화는 하지 않습니다.
+- `stems`: `--execute`일 때만 More options → Split stems를 누르고 drums/bass/other/vocals를 개별 `.m4a` 등으로 다운로드합니다.
+- `music_video`: 현재 무료 template card만 지원합니다. instruction은 `Simple`, `Modern Player`, `Social video`, `Music video` 중 하나를 명시해야 하며 자유로운 시각 프롬프트는 아직 UI 계약이 없습니다. template 클릭은 즉시 생성을 시작하므로 `--execute`가 필요합니다.
+- `edit`, `cover`, `extend`는 메뉴까지는 확인됐지만 완료/다운로드 계약이 없어 계속 fail-closed입니다.
+- 대상은 곡 URL 또는 UUID가 가장 안전합니다. 곡 제목 검색은 virtualized library와 stem 파생곡 이름 때문에 모호할 수 있습니다.
 
 ---
 

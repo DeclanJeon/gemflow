@@ -124,16 +124,17 @@ def _emit_music_op(out, as_json: bool) -> None:
     sys.exit(0 if d["status"] == "succeeded" else 1)
 
 
-def _music_op(operation: str, target: str, instruction: str = "", style=None, part=None, account=None, as_json=False):
+def _music_op(operation: str, target: str, instruction: str = "", style=None, part=None, account=None, as_json=False,
+              execute: bool = False, out_dir=None):
     from gemflow.config import Settings
     from gemflow.music_ops import MusicOpRequest
     from gemflow.providers.flow_music.driver import FlowMusicProvider
 
     try:
-        req = MusicOpRequest.from_values(operation, target, instruction=instruction, style=style, part=part)
+        req = MusicOpRequest.from_values(operation, target, instruction=instruction, style=style, part=part, execute=execute)
     except ValueError as e:
         raise click.UsageError(str(e)) from None
-    out = FlowMusicProvider(Settings.load()).operation(req, account, None)
+    out = FlowMusicProvider(Settings.load()).operation(req, account, Path(out_dir) if out_dir else None)
     _emit_music_op(out, as_json)
 
 
@@ -141,49 +142,59 @@ def _music_op(operation: str, target: str, instruction: str = "", style=None, pa
 @click.argument("target")
 @click.argument("instruction")
 @click.option("--account", default=None)
+@click.option("--execute", is_flag=True, help="실제 Flow Music 작업을 시작 (지원 operation만)")
+@click.option("--out", "out_dir", type=click.Path(file_okay=False), default=None)
 @click.option("--json", "as_json", is_flag=True)
-def music_edit(target, instruction, account, as_json):
-    """Flow Music 곡 편집 명령 표면 (현재는 계약 검증 후 fail-closed)."""
-    _music_op("edit", target, instruction=instruction, account=account, as_json=as_json)
+def music_edit(target, instruction, account, execute, out_dir, as_json):
+    """Flow Music 곡 편집 명령 표면 (recon 전까지 fail-closed)."""
+    _music_op("edit", target, instruction=instruction, account=account, execute=execute, out_dir=out_dir, as_json=as_json)
 
 
 @main.command("music-cover")
 @click.argument("target")
 @click.option("--style", required=True)
 @click.option("--account", default=None)
+@click.option("--execute", is_flag=True, help="실제 Flow Music 작업을 시작 (지원 operation만)")
+@click.option("--out", "out_dir", type=click.Path(file_okay=False), default=None)
 @click.option("--json", "as_json", is_flag=True)
-def music_cover(target, style, account, as_json):
-    """Flow Music 커버 명령 표면 (현재는 계약 검증 후 fail-closed)."""
-    _music_op("cover", target, style=style, account=account, as_json=as_json)
+def music_cover(target, style, account, execute, out_dir, as_json):
+    """Flow Music 커버 명령 표면 (recon 전까지 fail-closed)."""
+    _music_op("cover", target, style=style, account=account, execute=execute, out_dir=out_dir, as_json=as_json)
 
 
 @main.command("music-extend")
 @click.argument("target")
 @click.option("--part", default="outro", show_default=True)
 @click.option("--account", default=None)
+@click.option("--execute", is_flag=True, help="실제 Flow Music 작업을 시작 (지원 operation만)")
+@click.option("--out", "out_dir", type=click.Path(file_okay=False), default=None)
 @click.option("--json", "as_json", is_flag=True)
-def music_extend(target, part, account, as_json):
-    """Flow Music 연장 명령 표면 (현재는 계약 검증 후 fail-closed)."""
-    _music_op("extend", target, part=part, account=account, as_json=as_json)
+def music_extend(target, part, account, execute, out_dir, as_json):
+    """Flow Music 연장 명령 표면 (recon 전까지 fail-closed)."""
+    _music_op("extend", target, part=part, account=account, execute=execute, out_dir=out_dir, as_json=as_json)
 
 
 @main.command("music-stems")
 @click.argument("target")
 @click.option("--account", default=None)
+@click.option("--execute", is_flag=True, help="실제 stem split을 시작 (서버 처리/크레딧 가능)")
+@click.option("--out", "out_dir", type=click.Path(file_okay=False), default=None)
 @click.option("--json", "as_json", is_flag=True)
-def music_stems(target, account, as_json):
-    """Flow Music 스템 명령 표면 (현재는 계약 검증 후 fail-closed)."""
-    _music_op("stems", target, account=account, as_json=as_json)
+def music_stems(target, account, execute, out_dir, as_json):
+    """Flow Music 스템 분리. --execute일 때만 Split stems를 누른다."""
+    _music_op("stems", target, account=account, execute=execute, out_dir=out_dir, as_json=as_json)
 
 
 @main.command("music-video")
 @click.argument("target")
 @click.argument("instruction")
 @click.option("--account", default=None)
+@click.option("--execute", is_flag=True, help="실제 Flow Music 작업을 시작 (지원 operation만)")
+@click.option("--out", "out_dir", type=click.Path(file_okay=False), default=None)
 @click.option("--json", "as_json", is_flag=True)
-def music_video(target, instruction, account, as_json):
-    """Flow Music 뮤직비디오 명령 표면 (현재는 계약 검증 후 fail-closed)."""
-    _music_op("music_video", target, instruction=instruction, account=account, as_json=as_json)
+def music_video(target, instruction, account, execute, out_dir, as_json):
+    """Flow Music template music video 생성. --execute일 때만 template 클릭."""
+    _music_op("music_video", target, instruction=instruction, account=account, execute=execute, out_dir=out_dir, as_json=as_json)
 
 
 @main.command()
@@ -513,6 +524,143 @@ def eval_run(suite_file, out_dir, execute, artifacts, account, use_judge, judge_
     else:
         click.echo(f"[{report['state']}] {out_dir}/report.md — " +
                    ", ".join(f"{k}={v}" for k, v in sorted(report["summary"].items()) if v))
+
+
+def _stitch_client():
+    from gemflow.stitch import StitchClient
+
+    return StitchClient.from_env()
+
+
+def _stitch_or_error():
+    from gemflow.stitch import StitchConfigError, StitchToolError
+
+    try:
+        return _stitch_client()
+    except (StitchConfigError, StitchToolError, ValueError) as e:
+        raise click.UsageError(str(e)) from None
+
+
+@main.group()
+def stitch():
+    """Google Stitch 공식 MCP/API로 UI 화면 생성."""
+
+
+@stitch.command("list-projects")
+@click.option("--json", "as_json", is_flag=True)
+def stitch_list_projects(as_json):
+    """Stitch 프로젝트 목록을 조회."""
+    from gemflow.stitch import StitchConfigError, StitchToolError
+
+    try:
+        result = _stitch_client().list_projects()
+    except (StitchConfigError, StitchToolError, ValueError) as e:
+        raise click.UsageError(str(e)) from None
+    if as_json:
+        click.echo(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        projects = result.get("projects") if isinstance(result, dict) else result
+        for project in projects or []:
+            click.echo(f"{project.get('name', '?')}\t{project.get('title', '')}")
+
+
+@stitch.command("create-project")
+@click.option("--title", required=True)
+@click.option("--json", "as_json", is_flag=True)
+def stitch_create_project(title, as_json):
+    """Stitch 프로젝트 생성. UI 화면은 아직 생성하지 않는다."""
+    from gemflow.stitch import StitchConfigError, StitchToolError
+
+    try:
+        result = _stitch_client().create_project(title)
+    except (StitchConfigError, StitchToolError, ValueError) as e:
+        raise click.UsageError(str(e)) from None
+    if as_json:
+        click.echo(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        click.echo(result.get("name") if isinstance(result, dict) else result)
+
+
+@stitch.command("generate")
+@click.option("--project-id", required=True)
+@click.option("--prompt", required=True)
+@click.option("--out", "out_dir", type=click.Path(file_okay=False), required=True)
+@click.option("--device-type", default="DESKTOP", type=click.Choice(["MOBILE", "DESKTOP", "TABLET", "AGNOSTIC"]))
+@click.option("--model-id", default=None)
+@click.option("--design-system", default=None)
+@click.option("--json", "as_json", is_flag=True)
+def stitch_generate(project_id, prompt, out_dir, device_type, model_id, design_system, as_json):
+    """Stitch 화면을 생성하고 HTML/screenshot/provenance를 저장. 생성 시간이 길 수 있고 자동 재시도하지 않는다."""
+    from gemflow.stitch import StitchConfigError, StitchToolError, artifact_summary, save_screen_artifacts
+
+    try:
+        payload = _stitch_client().generate_screen(project_id, prompt, device_type=device_type,
+                                                   model_id=model_id, design_system=design_system)
+        files = save_screen_artifacts(payload, Path(out_dir))
+        result = artifact_summary(payload, files)
+    except (StitchConfigError, StitchToolError, ValueError, OSError) as e:
+        raise click.UsageError(str(e)) from None
+    if as_json:
+        click.echo(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        click.echo(f"{result.get('screen_name') or 'screen'} — {out_dir}/screen.html")
+
+
+@stitch.command("get-screen")
+@click.option("--screen-name", required=True)
+@click.option("--out", "out_dir", type=click.Path(file_okay=False), required=True)
+@click.option("--json", "as_json", is_flag=True)
+def stitch_get_screen(screen_name, out_dir, as_json):
+    """기존 Stitch screen을 조회해 artifact를 저장."""
+    from gemflow.stitch import StitchConfigError, StitchToolError, artifact_summary, save_screen_artifacts
+
+    try:
+        payload = _stitch_client().get_screen(screen_name)
+        files = save_screen_artifacts(payload, Path(out_dir))
+        result = artifact_summary(payload, files)
+    except (StitchConfigError, StitchToolError, ValueError, OSError) as e:
+        raise click.UsageError(str(e)) from None
+    if as_json:
+        click.echo(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        click.echo(f"{result.get('screen_name') or screen_name} — {out_dir}")
+
+
+def _pomelli_runner():
+    from gemflow.pomelli import playwright_campaign_runner
+
+    return playwright_campaign_runner
+
+
+@main.group()
+def pomelli():
+    """Pomelli 브라우저 campaign 표면 (공식 API 없음, 계약 기반)."""
+
+
+@pomelli.command("campaign")
+@click.argument("brief")
+@click.option("--aspect", type=click.Choice(["1:1", "4:5", "9:16", "16:9"]), default=None)
+@click.option("--account", default=None)
+@click.option("--out", "out_dir", type=click.Path(file_okay=False), required=True)
+@click.option("--execute", is_flag=True, help="실제 Pomelli 계정에 campaign brief 생성을 시작")
+@click.option("--json", "as_json", is_flag=True)
+def pomelli_campaign(brief, aspect, account, out_dir, execute, as_json):
+    """Pomelli campaign brief 생성. 기본은 dry-run이고 --execute만 브라우저를 실행한다."""
+    from gemflow.pomelli import PomelliCampaignRequest, run_campaign
+
+    try:
+        req = PomelliCampaignRequest(brief, aspect=aspect, account=account, execute=execute)
+        result = run_campaign(req, Path(out_dir), runner=_pomelli_runner() if execute else None)
+    except ValueError as e:
+        raise click.UsageError(str(e)) from None
+    if as_json:
+        click.echo(json.dumps(result, ensure_ascii=False, indent=2))
+    elif result["status"] == "dry-run":
+        click.echo("dry-run: --execute를 붙여야 Pomelli에 campaign brief를 생성합니다")
+    else:
+        click.echo(f"{result['status']}: {Path(out_dir) / 'pomelli-report.json'}")
+    if result["status"] not in {"dry-run", "succeeded"}:
+        sys.exit(1)
 
 
 @main.group()

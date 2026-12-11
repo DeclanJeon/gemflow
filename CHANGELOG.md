@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 — 2026-12-11
+- Opt-in multimodal LLM judge for eval: `--judge` / `--judge-model`, structured score/rationale, 20MB inline-media cap, deterministic evidence preserved on judge errors.
+- Stitch official MCP integration: `gemflow stitch list-projects|create-project|generate|get-screen`, API-key/bearer auth from environment or config `.env`, HTML/screenshot artifact saving with signed URLs/base64 payload keys redacted from provenance.
+- Pomelli campaign browser surface: `gemflow pomelli campaign ... --execute`, dry-run by default, role/placeholder contract checks, no publish/share/social/ads automation, credential-free POST/browser diagnostics.
+- Flow Music advanced execution: `music-stems --execute` splits a target song and downloads individual stem files; `music-video --execute` supports the explicitly named template cards (`Simple`, `Modern Player`, `Social video`, `Music video`) and does not retry server-side generation failures automatically.
+- Flow Music targets accept direct song URLs or UUIDs. Title lookup remains best-effort because the song library is virtualized and stem rows can make titles ambiguous.
+
 ## 0.4.0 — 2026-12-11
 - `gemflow campaign plan|build`: brief → reviewable spec → resumable image/video/music asset pipeline. Writes `.done.json`, `progress.json`, copied media + `.json` provenance sidecars, `campaign-report.json`, and a contact-sheet `index.html`.
 - `gemflow site plan|build`: brief → reviewable landing-page spec → resumable image generation and a static responsive `index.html` with build provenance.
