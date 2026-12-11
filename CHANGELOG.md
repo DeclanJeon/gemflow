@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 — 2026-12-11
+- `gemflow campaign plan|build`: brief → reviewable spec → resumable image/video/music asset pipeline. Writes `.done.json`, `progress.json`, copied media + `.json` provenance sidecars, `campaign-report.json`, and a contact-sheet `index.html`.
+- `gemflow site plan|build`: brief → reviewable landing-page spec → resumable image generation and a static responsive `index.html` with build provenance.
+- `gemflow eval validate|plan|run`: deterministic regression harness for generation requests. Dry-run is the default; scoring requires explicit `--execute` or `--artifacts`. Checks file shape, dimensions, alpha, media duration/resolution/fps/sample-rate evidence, and provenance sidecars. LLM judge interface exists but remains `not_configured`.
+- Flow Music advanced operation surfaces: `music-edit`, `music-cover`, `music-extend`, `music-stems`, and `music-video`, plus matching MCP tools. They validate learned UI contracts but remain fail-closed until live recon and separate execution approval.
+- Pomelli/Stitch adapter contracts are declared as unsupported/fail-closed rather than silently automating unverified external UI surfaces.
+- MCP: `gemflow_eval_validate|eval_plan|eval_run`, `gemflow_campaign_plan|campaign_build`, `gemflow_site_plan|site_build`, and Flow Music advanced-surface tools.
+
 ## 0.3.0 — 2026-12-10
 - `gemflow extract <image|media UUID> [--layers N] [--prompt …]`: Flow's Nano Banana 3 **Image Extract** tool — background plate +
   transparent layer PNGs (+ stacked preview, `layers.json` with media ids and alpha report). Drives the tool's in-page

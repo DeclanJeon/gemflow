@@ -9,7 +9,7 @@
   <img alt="Google Flow" src="https://img.shields.io/badge/Google%20Flow-via%20gflow-ff8a3d">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-stdio-7c5cff">
   <img alt="platform" src="https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black">
-  <img alt="status" src="https://img.shields.io/badge/status-v0.3.0-d946ef">
+  <img alt="status" src="https://img.shields.io/badge/status-v0.4.0-d946ef">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-3fb950">
 </p>
 
@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="docs/GUIDE.md"><b>📘 사용 가이드</b></a> ·
-  <a href="#-이번-업데이트-v030">이번 업데이트</a> ·
+  <a href="#-이번-업데이트-v040">이번 업데이트</a> ·
   <a href="#-한눈에-보기">한눈에 보기</a> ·
   <a href="#-이렇게-쓴다">이렇게 쓴다</a> ·
   <a href="#-처리-순서">처리 순서</a> ·
@@ -32,12 +32,13 @@
 
 ---
 
-## 🆕 이번 업데이트 (v0.3.0)
+## 🆕 이번 업데이트 (v0.4.0)
 
 > 자세한 사용법은 **[📘 사용 가이드](docs/GUIDE.md)**, 전체 변경 내역은 [CHANGELOG](CHANGELOG.md).
 
 | 버전 | 내용 |
 |---|---|
+| **0.4.0** | 생성 오케스트레이션 — `campaign`/`site` spec pipeline, deterministic `eval`, Flow Music 고급 작업 fail-closed 표면 |
 | **0.3.0** | `gemflow extract` — Flow **Image Extract**(Nano Banana 3)로 이미지를 배경판 + 투명 레이어로 분리 · MCP `gemflow_image_extract` |
 | 0.2.2 | gflow MCP 프로세스도 **하나만** 공유(`/gflow/mcp`) · 죽으면/업데이트되면 자동 재시작 |
 | 0.2.1 | `gemflow mcp --transport http` — 에이전트 세션이 몇 개든 MCP 서버 **1개**로 운영(루프백 전용, DNS 리바인딩 방지) |
