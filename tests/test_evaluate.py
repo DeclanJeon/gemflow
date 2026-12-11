@@ -207,3 +207,31 @@ def test_audio_sample_rate_is_included_in_evidence(tmp_path, monkeypatch):
         "streams": [{"codec_type": "audio", "sample_rate": "44100"}]})
     result = ev.evaluate_artifact("music", [f], {"min_duration": 10})
     assert result["evidence"]["sample_rate"] == 44100
+
+
+def test_suite_rejects_bad_request_types_with_validation_error():
+    base = {"name": "x", "variants": [{"name": "v"}]}
+    for request, msg in [
+        ({"refs": "one.png"}, "refs"),
+        ({"characters": "hero"}, "characters"),
+        ({"count": "2"}, "count"),
+        ({"transparent": "yes"}, "transparent"),
+    ]:
+        with pytest.raises(ValueError, match=msg):
+            ev.EvalSuite.from_dict({**base, "cases": [{"id": "a", "kind": "image", "prompt": "p", "request": request}]})
+
+
+def test_suite_rejects_unknown_expect_keys_instead_of_ignoring_typos():
+    with pytest.raises(ValueError, match="알 수 없는 expect"):
+        ev.EvalSuite.from_dict({"name": "x", "variants": [{"name": "v"}],
+            "cases": [{"id": "a", "kind": "image", "prompt": "p", "expect": {"min_transparent_percent": 1}}]})
+
+
+def test_audio_sample_rate_expectations_are_evaluated(tmp_path, monkeypatch):
+    f = tmp_path / "song.mp3"
+    f.write_bytes(b"mp3")
+    monkeypatch.setattr(ev, "_ffprobe", lambda path: {"format": {"duration": "30.0"},
+        "streams": [{"codec_type": "audio", "sample_rate": "44100"}]})
+    result = ev.evaluate_artifact("music", [f], {"sample_rate": 44100, "min_sample_rate": 44100})
+    assert result["status"] == "pass"
+    assert any(c["name"] == "sample_rate" and c["status"] == "pass" for c in result["checks"])

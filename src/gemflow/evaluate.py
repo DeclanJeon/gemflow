@@ -20,7 +20,13 @@ REQUEST_FIELDS = {
     "refs", "aspect", "count", "duration", "clip", "pro", "model", "ref_mode", "thinking", "project", "characters",
     "transparent",
 }
-MEDIA_EXPECT_KEYS = {"min_duration", "max_duration", "width", "height", "min_width", "min_height", "min_fps"}
+MEDIA_EXPECT_KEYS = {"min_duration", "max_duration", "width", "height", "min_width", "min_height", "min_fps",
+                     "sample_rate", "min_sample_rate"}
+EXPECT_COMMON = {"min_files", "min_bytes", "extensions", "sidecar_required", "sidecar_keys"}
+EXPECT_IMAGE = EXPECT_COMMON | {"width", "height", "min_width", "min_height", "aspect", "alpha_required", "min_transparent_pct"}
+EXPECT_VIDEO = EXPECT_COMMON | MEDIA_EXPECT_KEYS
+EXPECT_MUSIC = EXPECT_COMMON | {"min_duration", "max_duration", "sample_rate", "min_sample_rate"}
+
 
 
 @runtime_checkable
@@ -92,6 +98,27 @@ def _check_request_keys(request: dict) -> None:
     unknown = sorted(set(request) - REQUEST_FIELDS)
     if unknown:
         raise ValueError("알 수 없는 request 필드: " + ", ".join(unknown))
+    for key in ("refs", "characters"):
+        if key in request:
+            value = request[key]
+            if not isinstance(value, (list, tuple)) or any(not isinstance(x, str) for x in value):
+                raise ValueError(f"request.{key}는 문자열 배열이어야 함")
+    for key in ("clip", "pro", "transparent"):
+        if key in request and not isinstance(request[key], bool):
+            raise ValueError(f"request.{key}는 boolean이어야 함")
+    for key in ("count", "duration"):
+        if key in request and (not isinstance(request[key], int) or isinstance(request[key], bool)):
+            raise ValueError(f"request.{key}는 정수여야 함")
+    for key in ("aspect", "model", "ref_mode", "thinking", "project"):
+        if key in request and request[key] is not None and not isinstance(request[key], str):
+            raise ValueError(f"request.{key}는 문자열이어야 함")
+
+
+def _check_expect_keys(kind: str, expect: dict) -> None:
+    allowed = {"image": EXPECT_IMAGE, "video": EXPECT_VIDEO, "music": EXPECT_MUSIC}[kind]
+    unknown = sorted(set(expect) - allowed)
+    if unknown:
+        raise ValueError(f"알 수 없는 expect 필드({kind}): " + ", ".join(unknown))
 
 
 def _case(d: dict) -> EvalCase:
@@ -107,6 +134,7 @@ def _case(d: dict) -> EvalCase:
     request = dict(d.get("request") or {})
     expect = dict(d.get("expect") or {})
     _check_request_keys(request)
+    _check_expect_keys(kind, expect)
     return EvalCase(cid, kind, prompt, request, expect)
 
 
@@ -131,7 +159,12 @@ def merged_request(case: EvalCase, variant: EvalVariant) -> dict:
 
 
 def gen_request(case: EvalCase, variant: EvalVariant) -> GenRequest:
-    return GenRequest(kind=case.kind, prompt=case.prompt, **merged_request(case, variant))
+    request = dict(merged_request(case, variant))
+    if "refs" in request:
+        request["refs"] = tuple(request["refs"])
+    if "characters" in request:
+        request["characters"] = tuple(request["characters"])
+    return GenRequest(kind=case.kind, prompt=case.prompt, **request)
 
 
 def plan_matrix(suite: EvalSuite) -> list[dict]:
@@ -252,6 +285,13 @@ def _av_checks(kind: str, path: Path, expect: dict) -> tuple[list[dict], dict]:
             evidence["sample_rate"] = int(audio["sample_rate"])
     except (TypeError, ValueError):
         pass
+    for key in ("sample_rate", "min_sample_rate"):
+        if key not in expect:
+            continue
+        wanted = int(expect[key])
+        actual = evidence.get("sample_rate")
+        ok = actual == wanted if key == "sample_rate" else actual is not None and actual >= wanted
+        checks.append(_check(key, "pass" if ok else "fail", f"sample_rate={actual}, expected={wanted}"))
     for key in ("min_duration", "max_duration"):
         if key not in expect:
             continue
