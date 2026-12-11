@@ -1,6 +1,6 @@
 # 설계: live 표면 보강 (LLM judge · Stitch API · Pomelli/Flow Music UI)
 
-작성 2026-12-11 · 상태: 실행 중
+작성 2026-12-11 · 상태: v0.5.1 계약 수정 완료, Pomelli creative 최종 완료는 서버 pending 상태로 미검증
 
 ## 결정 한 줄
 
@@ -17,7 +17,7 @@ v0.4.0은 오케스트레이션 코어와 fail-closed 표면을 넣었다. 후�
 ## 원칙
 
 1. 공식 API가 있으면 브라우저를 흉내 내지 않는다. Stitch는 `https://stitch.googleapis.com/mcp`를 사용한다.
-2. API 키는 환경변수로만 읽고 저장소·리포트에 기록하지 않는다.
+2. API 키는 환경변수 또는 `~/.config/gemflow/.env`에서만 읽고 저장소·리포트에 기록하지 않는다.
 3. LLM judge는 기본 비활성화다. `--judge` 또는 suite의 `judge.enabled=true`가 있을 때만 호출한다.
 4. UI 표면은 계약이 없거나 drift면 클릭하지 않고 `UiDrift`를 반환한다.
 5. 생성/다운로드 테스트와 실제 계정 내 객체 생성은 사용자의 명시 승인 없이 수행하지 않는다.
@@ -75,15 +75,15 @@ gemflow eval run suite.json --artifacts DIR --judge --judge-model gemini-3.8-fla
 - 기본 명령은 dry-run/계획이다.
 - `--execute`가 있을 때만 브라우저에서 campaign brief를 입력하고 `Generate Brief`를 누른다.
 - 브라우저 프로필은 기존 Google/Gemini 로그인 프로필을 재사용하거나 명시된 Pomelli 프로필을 사용한다.
-- 결과 저장은 페이지에 나타난 캠페인 제목/본문/링크를 JSON으로 기록하는 수준에서 시작하고, 다운로드 가능한 asset 계약은 후속 recon으로 확장한다.
+- 결과 저장은 페이지에 나타난 캠페인 제목/본문/링크를 JSON으로 기록하는 수준에서 시작하고, 다운로드 가능한 asset 계약은 후속 recon으로 확장한다. `Add creative` 또는 썸네일 존재만으로는 완료로 보지 않고, 진행 문구/disabled Share가 남아 있으면 pending으로 유지한다.
 - 공유/게시/외부 채널 연결 버튼은 절대 자동 클릭하지 않는다.
 
 ## Flow Music 고급 작업
 
 기존 `operation()`은 계약 검증만 했다. 이번에는 operation별 안전한 실행 경로를 추가한다.
 
-- `stems`: 기존 곡의 More options → Get stems 경로를 recon 후 활성화
-- `music_video`: 기존 곡의 Create video 경로를 recon 후 활성화
+- `stems`: 기존 곡의 More options → Split stems 경로를 recon 후 활성화
+- `music_video`: 기존 곡의 Create video 경로를 recon 후 활성화. live 카드명은 `Simple`, `Modern`, `Player`, `Social video`, `Music video`다.
 - `extend`, `cover`, `edit`: 메뉴/작곡 인터페이스 계약을 확보한 범위에서만 활성화
 - 대상 곡은 제목 또는 artifact sidecar로 지정한다.
 - 어떤 operation도 role+accessible-name이 없으면 클릭하지 않는다.

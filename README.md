@@ -9,7 +9,7 @@
   <img alt="Google Flow" src="https://img.shields.io/badge/Google%20Flow-via%20gflow-ff8a3d">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-stdio-7c5cff">
   <img alt="platform" src="https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black">
-  <img alt="status" src="https://img.shields.io/badge/status-v0.5.0-d946ef">
+  <img alt="status" src="https://img.shields.io/badge/status-v0.5.1-d946ef">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-3fb950">
 </p>
 
@@ -32,12 +32,13 @@
 
 ---
 
-## 🆕 이번 업데이트 (v0.5.0)
+## 🆕 이번 업데이트 (v0.5.1)
 
 > 자세한 사용법은 **[📘 사용 가이드](docs/GUIDE.md)**, 전체 변경 내역은 [CHANGELOG](CHANGELOG.md).
 
 | 버전 | 내용 |
 |---|---|
+| **0.5.1** | live 테스트 수정 — Flow Music 실제 template/계약과 provenance sidecar, Pomelli two-phase Confirm·pending 판정, judge `.env` 키 인식 |
 | **0.5.0** | live 표면 보강 — opt-in LLM judge, Stitch 공식 MCP, Pomelli campaign 표면, Flow Music stems/template music video 실행기 |
 | **0.4.0** | 생성 오케스트레이션 — `campaign`/`site` spec pipeline, deterministic `eval`, Flow Music 고급 작업 fail-closed 표면 |
 | **0.3.0** | `gemflow extract` — Flow **Image Extract**(Nano Banana 3)로 이미지를 배경판 + 투명 레이어로 분리 · MCP `gemflow_image_extract` |

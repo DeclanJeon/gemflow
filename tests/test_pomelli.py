@@ -86,3 +86,79 @@ def test_network_event_redacts_query_and_keeps_only_post_shape():
     }
     assert network_event("GET", "https://labs.google.com/u/0/pomelli/?authuser=0") is None
     assert network_event("POST", "https://example.com/post?x=1") is None
+
+
+def test_request_validation_rejects_aspect_not_present_in_live_campaign_menu():
+    # Live recon 2026-12-11: the campaign composer exposes Story (9:16), Square (1:1),
+    # and Feed (4:5); no Landscape/16:9 item exists. Fail fast instead of opening the browser.
+    with pytest.raises(ValueError, match="aspect"):
+        PomelliCampaignRequest("AI music launch", aspect="16:9").validate()
+
+
+def test_network_response_event_adds_status_without_query_or_body():
+    from gemflow.pomelli import network_response_event
+
+    assert network_response_event("POST", "https://labs.google.com/u/0/pomelli/api/generate?authuser=0&key=secret", 500) == {
+        "method": "POST", "host": "labs.google.com", "path": "/u/0/pomelli/api/generate", "status": 500,
+    }
+    assert network_response_event("GET", "https://labs.google.com/u/0/pomelli/?authuser=0", 200) is None
+
+
+def test_campaign_phase_requires_visible_confirm_for_brief_review():
+    from gemflow.pomelli import campaign_phase
+
+    assert campaign_phase("Describe the campaign", "https://labs.google.com/u/0/pomelli/", "https://labs.google.com/u/0/pomelli/",
+                          card_count=0, baseline_cards=0, confirm_visible=0, download_controls=0) == "generating_brief"
+    assert campaign_phase("Campaign brief Confirm", "https://labs.google.com/u/0/pomelli/", "https://labs.google.com/u/0/pomelli/",
+                          card_count=0, baseline_cards=0, confirm_visible=1, download_controls=0) == "brief_ready"
+    assert campaign_phase("Creative", "https://labs.google.com/u/0/pomelli/", "https://labs.google.com/u/0/pomelli/",
+                          card_count=0, baseline_cards=0, confirm_visible=0, download_controls=0) == "generating_brief"
+
+
+def test_pomelli_pending_copy_detection_covers_live_progress_strings():
+    from gemflow.pomelli import pomelli_pending_copy
+
+    assert pomelli_pending_copy("This may take a few minutes")
+    assert pomelli_pending_copy("Less than a minute left")
+    assert pomelli_pending_copy("Almost there...")
+    assert not pomelli_pending_copy("Here is a series of creatives to post for this campaign")
+
+
+def test_campaign_phase_detects_post_confirm_creative_assets_conservatively():
+    from gemflow.pomelli import campaign_phase
+
+    base = "https://labs.google.com/u/0/pomelli/"
+    campaign = "https://labs.google.com/u/0/pomelli/campaign/1"
+    assert campaign_phase("Campaign Download", campaign, base,
+                          card_count=2, baseline_cards=0, confirm_visible=0, download_controls=2,
+                          confirm_clicked=True) == "creative_ready"
+    assert campaign_phase("Campaign assets", campaign, base,
+                          card_count=2, baseline_cards=0, confirm_visible=0, download_controls=0,
+                          confirm_clicked=True, enabled_share_controls=1) == "creative_ready"
+    assert campaign_phase("Campaign brief Add creative Almost there...", campaign, base,
+                          card_count=2, baseline_cards=0, confirm_visible=0, download_controls=0,
+                          confirm_clicked=True, enabled_share_controls=0, pending_copy=True) == "creative_pending"
+    assert campaign_phase("Campaign brief Add creative", base, base,
+                          card_count=0, baseline_cards=0, confirm_visible=1, download_controls=0,
+                          confirm_clicked=True) == "creative_pending"
+    assert campaign_phase("Campaign brief Add creative", base, base,
+                          card_count=0, baseline_cards=0, confirm_visible=1, download_controls=0) == "brief_ready"
+
+
+def test_timeout_after_submitted_post_is_pending_not_safely_retryable_error():
+    from gemflow.pomelli import timeout_result_status
+
+    assert timeout_result_status(submitted=True) == "pending"
+    assert timeout_result_status(submitted=False) == "error"
+
+
+def test_run_campaign_preserves_pending_runner_result_in_report(tmp_path):
+    req = PomelliCampaignRequest("AI music app launch", execute=True)
+
+    def runner(request, out_dir):
+        return {"status": "pending", "url": "https://labs.google.com/u/0/pomelli/campaigns/test", "phase": "creative_pending"}
+
+    result = run_campaign(req, tmp_path, runner=runner)
+    report = json.loads((tmp_path / "pomelli-report.json").read_text())
+    assert result["status"] == "pending"
+    assert report["url"].endswith("/campaigns/test")

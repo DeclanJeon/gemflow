@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from gemflow import paths
+
 DEFAULT_JUDGE_MODEL = "gemini-3.8-flash"
 DEFAULT_RUBRIC = "프롬프트와의 일치, 시각/청각 완성도, 실제 사용 가능성을 평가"
 MAX_INLINE_BYTES = 20 * 1024 * 1024
@@ -106,7 +108,15 @@ class GeminiJudge:
         return genai.Client(api_key=api_key)
 
     def _key(self) -> str | None:
-        return os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+        if key := os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
+            return key
+        env = paths.config_dir() / ".env"
+        if env.is_file():
+            for line in env.read_text().splitlines():
+                key, _, value = line.partition("=")
+                if key.strip() in {"GEMINI_API_KEY", "GOOGLE_API_KEY"} and value.strip():
+                    return value.strip().strip("'\"")
+        return None
 
     def evaluate(self, *, kind: str, files: list[Path], prompt: str, expect: dict) -> dict:
         key = self._key()

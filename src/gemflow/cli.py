@@ -457,7 +457,7 @@ def usage(days, as_json):
 
 @main.group(name="eval")
 def eval_group():
-    """생성 품질 회귀 평가 (deterministic, judge 없음)."""
+    """생성 품질 회귀 평가 (deterministic + opt-in LLM judge)."""
 
 
 def _eval_suite(path: str):
@@ -639,7 +639,7 @@ def pomelli():
 
 @pomelli.command("campaign")
 @click.argument("brief")
-@click.option("--aspect", type=click.Choice(["1:1", "4:5", "9:16", "16:9"]), default=None)
+@click.option("--aspect", type=click.Choice(["1:1", "4:5", "9:16"]), default=None)
 @click.option("--account", default=None)
 @click.option("--out", "out_dir", type=click.Path(file_okay=False), required=True)
 @click.option("--execute", is_flag=True, help="실제 Pomelli 계정에 campaign brief 생성을 시작")
