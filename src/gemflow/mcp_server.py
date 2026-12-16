@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 from typing import Literal
 
 import anyio
@@ -110,6 +111,13 @@ def _studio():
     from gemflow.notebook import Studio
 
     return Studio(Settings.load())
+
+
+def _flow_ops():
+    from gemflow.config import Settings
+    from gemflow.flow_ops import FlowOps
+
+    return FlowOps(Settings.load())
 
 
 def _service():
@@ -552,6 +560,300 @@ async def gemflow_parallax_status(out_dir: str) -> str:
     if data.get("state") == "done":
         data["entry"] = str(Path(out_dir) / "index.html")
     return json.dumps(data, ensure_ascii=False)
+
+
+@server.tool(description="Flow 레이어드 SVG 생성 (벡터 텍스트/그룹 + RGBA PNG 레이어, Veo 크레딧 0).")
+async def gemflow_image_svg(
+    prompt: str,
+    image: str | None = None,
+    refs: list[str] | None = None,
+    aspect: Literal["1:1", "9:16", "16:9", "3:4", "4:3"] | None = None,
+    embed: bool = False,
+    project: str | None = None,
+    out_dir: str | None = None,
+    account: str | None = None,
+) -> str:
+    res = await anyio.to_thread.run_sync(
+        lambda: _flow_ops().image_svg(
+            prompt, image=image, refs=refs or (), aspect=aspect, embed=embed,
+            project=project, account=account, out_dir=out_dir,
+        )
+    )
+    return json.dumps(res, ensure_ascii=False)
+
+
+@server.tool(description="Flow 이미지 레이어 분리 (gflow image layers, Nano Banana 3, Veo 크레딧 0).")
+async def gemflow_image_layers(
+    source: str,
+    prompt: str | None = None,
+    project: str | None = None,
+    out_dir: str | None = None,
+    account: str | None = None,
+) -> str:
+    res = await anyio.to_thread.run_sync(
+        lambda: _flow_ops().image_layers(source, prompt=prompt, project=project, account=account, out_dir=out_dir)
+    )
+    return json.dumps(res, ensure_ascii=False)
+
+
+@server.tool(description="로컬 이미지를 Flow 프로젝트에 업로드하고 media_id를 반환한다.")
+async def gemflow_image_upload(path: str, project: str | None = None, account: str | None = None) -> str:
+    res = await anyio.to_thread.run_sync(lambda: _flow_ops().image_upload(path, project=project, account=account))
+    return json.dumps(res, ensure_ascii=False)
+
+
+@server.tool(description="Flow 영상 편집 (V2V: 로컬 mp4 또는 Flow 클립 UUID + 프롬프트 + 참조 이미지 최대 5장).")
+async def gemflow_video_edit(
+    source: str,
+    prompt: str,
+    refs: list[str] | None = None,
+    model: Literal["omni-1.2", "omni-1.2-flash", "omni-flash"] = "omni-1.2",
+    aspect: Literal["9:16", "16:9"] | None = None,
+    resolution: Literal["360p", "720p"] | None = None,
+    count: int = 1,
+    max_credits: int | None = None,
+    project: str | None = None,
+    out_dir: str | None = None,
+    out_file: str | None = None,
+    account: str | None = None,
+) -> str:
+    res = await anyio.to_thread.run_sync(
+        lambda: _flow_ops().video_edit(
+            source, prompt, refs=refs or (), model=model, aspect=aspect, resolution=resolution, count=count,
+            max_credits=max_credits, project=project, account=account, out_dir=out_dir, out_file=out_file,
+        )
+    )
+    return json.dumps(res, ensure_ascii=False)
+
+
+@server.tool(description="Flow 클립 이어서 연장 (로컬 mp4 또는 Flow 미디어 UUID, duration 3~10초).")
+async def gemflow_video_extend(
+    source: str,
+    prompt: str,
+    duration: int | None = None,
+    aspect: Literal["9:16", "16:9"] | None = None,
+    refs: list[str] | None = None,
+    max_credits: int | None = None,
+    project: str | None = None,
+    out_file: str | None = None,
+    account: str | None = None,
+) -> str:
+    res = await anyio.to_thread.run_sync(
+        lambda: _flow_ops().video_extend(
+            source, prompt, duration=duration, aspect=aspect, refs=refs or (), max_credits=max_credits,
+            project=project, out_file=out_file, account=account,
+        )
+    )
+    return json.dumps(res, ensure_ascii=False)
+
+
+@server.tool(description="Flow 영상 업스케일 (4k/1080p/720p) 또는 270p GIF 내보내기.")
+async def gemflow_video_upscale(
+    media_id: str,
+    scale: Literal["4k", "1080p", "720p", "270p"] | None = None,
+    project: str | None = None,
+    out_dir: str | None = None,
+    account: str | None = None,
+) -> str:
+    res = await anyio.to_thread.run_sync(
+        lambda: _flow_ops().video_upscale(media_id, scale=scale, project=project, account=account, out_dir=out_dir)
+    )
+    return json.dumps(res, ensure_ascii=False)
+
+
+@server.tool(description="Flow 캐릭터(@Character) 관리: action=create|list|show|rm|voices.")
+async def gemflow_character(
+    action: Literal["create", "list", "show", "rm", "voices"],
+    project: str | None = None,
+    name: str | None = None,
+    char_id: str | None = None,
+    face_prompt: str | None = None,
+    image: str | None = None,
+    body_image: str | None = None,
+    body_prompt: str | None = None,
+    voice: str | None = None,
+    personality: str | None = None,
+    model: Literal["nano2", "nanopro"] = "nano2",
+    format_prompt: bool = False,
+    account: str | None = None,
+) -> str:
+    ops = _flow_ops()
+    if action == "voices":
+        res = await anyio.to_thread.run_sync(ops.character_voices)
+    elif not project:
+        res = {"status": "failed", "detail": "project가 필요합니다."}
+    elif action == "list":
+        res = await anyio.to_thread.run_sync(lambda: ops.character_list(project, account=account))
+    elif action == "show":
+        res = await anyio.to_thread.run_sync(lambda: ops.character_show(project, char_id=char_id, name=name, account=account))
+    elif action == "rm":
+        res = await anyio.to_thread.run_sync(lambda: ops.character_rm(project, char_id=char_id, name=name, account=account))
+    elif action == "create":
+        if not name:
+            res = {"status": "failed", "detail": "name이 필요합니다."}
+        else:
+            res = await anyio.to_thread.run_sync(
+                lambda: ops.character_create(
+                    project, name, face_prompt=face_prompt, image=image, body_image=body_image,
+                    body_prompt=body_prompt, voice=voice, personality=personality, model=model,
+                    format_prompt=format_prompt, account=account,
+                )
+            )
+    else:
+        res = {"status": "failed", "detail": f"알 수 없는 action: {action}"}
+    return json.dumps(res, ensure_ascii=False)
+
+
+@server.tool(description="텍스트를 로컬 음성 파일로 합성 (edge 또는 gemini TTS, Flow 크레딧 0).")
+async def gemflow_voice_tts(
+    text: str,
+    out_file: str,
+    provider: Literal["edge", "gemini"] = "edge",
+    voice: str | None = None,
+    rate: str = "+0%",
+    pitch: str = "+0Hz",
+) -> str:
+    res = await anyio.to_thread.run_sync(
+        lambda: _flow_ops().voice_tts(text, out_file, provider=provider, voice=voice, rate=rate, pitch=pitch)
+    )
+    return json.dumps(res, ensure_ascii=False)
+
+
+@server.tool(description="Flow Scene 클립 조합 및 서버 측 무과금 렌더링: action=create|show.")
+async def gemflow_scene(
+    action: Literal["create", "show"],
+    project: str,
+    clip_refs: list[str] | None = None,
+    scene_id: str | None = None,
+    out_file: str | None = None,
+    force: bool = False,
+    account: str | None = None,
+) -> str:
+    ops = _flow_ops()
+    if action == "create":
+        res = await anyio.to_thread.run_sync(
+            lambda: ops.scene_create(project, clip_refs or (), out_file=out_file, force=force, account=account)
+        )
+    elif action == "show":
+        if not scene_id:
+            res = {"status": "failed", "detail": "scene_id가 필요합니다."}
+        else:
+            res = await anyio.to_thread.run_sync(lambda: ops.scene_show(project, scene_id, account=account))
+    else:
+        res = {"status": "failed", "detail": f"알 수 없는 action: {action}"}
+    return json.dumps(res, ensure_ascii=False)
+
+
+@server.tool(description="Flow 프로젝트 Agent-Mode 지침 카드 관리 (크레딧 0): action=list|add|enable|disable|rm|toggle_mode.")
+async def gemflow_instructions(
+    action: Literal["list", "add", "enable", "disable", "rm", "toggle_mode"],
+    project: str,
+    title: str | None = None,
+    text: str | None = None,
+    refs: list[str] | None = None,
+    card_id: str | None = None,
+    disabled: bool = False,
+    on: bool | None = None,
+    account: str | None = None,
+) -> str:
+    ops = _flow_ops()
+    if action == "list":
+        res = await anyio.to_thread.run_sync(lambda: ops.instructions_list(project, account=account))
+    elif action == "add":
+        if not title or not text:
+            res = {"status": "failed", "detail": "title과 text가 필요합니다."}
+        else:
+            res = await anyio.to_thread.run_sync(
+                lambda: ops.instructions_add(project, title, text, refs=refs or (), disabled=disabled, account=account)
+            )
+    elif action == "enable":
+        res = await anyio.to_thread.run_sync(
+            lambda: ops.instructions_enable(project, title=title, card_id=card_id, account=account)
+        )
+    elif action == "disable":
+        res = await anyio.to_thread.run_sync(
+            lambda: ops.instructions_disable(project, title=title, card_id=card_id, account=account)
+        )
+    elif action == "rm":
+        res = await anyio.to_thread.run_sync(
+            lambda: ops.instructions_rm(project, title=title, card_id=card_id, account=account)
+        )
+    elif action == "toggle_mode":
+        if on is None:
+            res = {"status": "failed", "detail": "on (true/false)이 필요합니다."}
+        else:
+            res = await anyio.to_thread.run_sync(lambda: ops.instructions_toggle_mode(project, on=on, account=account))
+    else:
+        res = {"status": "failed", "detail": f"알 수 없는 action: {action}"}
+    return json.dumps(res, ensure_ascii=False)
+
+
+@server.tool(description="Google Flow Veo 크레딧 잔액 조회 (크레딧 소모 없음).")
+async def gemflow_credits(account: str | None = None, refresh: bool = False) -> str:
+    res = await anyio.to_thread.run_sync(lambda: _flow_ops().credits(account=account, refresh=refresh))
+    return json.dumps(res, ensure_ascii=False)
+
+
+@server.tool(description="flow.google.com Flow Tools(애플릿) 목록·실행 (flow-sdk 직접 구동): "
+                     "action=list | action=run(tool, project, op, prompt, args, source, refs, uploads, out_dir, account). "
+                     "action=run은 실제 크레딧을 소모할 수 있다.")
+async def gemflow_flow_tool(
+    action: Literal["list", "run"],
+    tool: str | None = None,
+    project: str | None = None,
+    op: str = "image",
+    prompt: str | None = None,
+    args: dict | None = None,
+    uploads: list[str] | None = None,
+    source: str | None = None,
+    refs: list[str] | None = None,
+    out_dir: str | None = None,
+    account: str | None = None,
+) -> str:
+    from gemflow.config import Settings
+    from gemflow.flow_tools import (
+        FLOW_TOOLS,
+        FlowToolError,
+        FlowToolSession,
+        resolve_op,
+        resolve_tool,
+        run_generate,
+    )
+    from gemflow.gate import GateBusy, job_gate
+    from gemflow.providers.flow import flow_pace
+    from gemflow.service import NO_ACCOUNTS_HINT
+
+    if action == "list":
+        rows = [{"slug": t.slug, "tool_id": t.tool_id, "name": t.name, "description": t.description}
+                for t in FLOW_TOOLS.values()]
+        return json.dumps({"status": "succeeded", "tools": rows}, ensure_ascii=False)
+    if not tool or not project:
+        return json.dumps({"status": "failed", "detail": "action=run에는 tool과 project가 필요합니다."}, ensure_ascii=False)
+
+    settings = Settings.load()
+    acct = account or (settings.accounts[0] if settings.accounts else None)
+    if acct is None:
+        return json.dumps({"status": "failed", "detail": NO_ACCOUNTS_HINT}, ensure_ascii=False)
+
+    def _run():
+        try:
+            ft = resolve_tool(tool)
+            resolve_op(op)
+            folder = Path(out_dir).expanduser() if out_dir else (settings.output_dir / "flow-tools")
+            with job_gate(settings.gate_wait_s):
+                flow_pace(acct, *settings.flow_submit_gap_s)
+                with FlowToolSession(settings, acct, project, ft) as applet:
+                    res = run_generate(
+                        applet, ft, op, prompt=prompt, args=args, uploads=uploads or (),
+                        source=source, refs=refs or (), out_dir=folder,
+                    )
+            res["route"] = f"flow:{acct}"
+            return res
+        except (FlowToolError, GateBusy, ValueError) as e:
+            return {"status": "failed", "detail": str(e)}
+
+    res = await anyio.to_thread.run_sync(_run)
+    return json.dumps(res, ensure_ascii=False)
 
 
 def _security(port: int):
