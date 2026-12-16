@@ -31,8 +31,9 @@ def _toml_key(k: str) -> str:
 def _default_order() -> dict[str, list[str]]:
     # Provider priority (first = tried first on every account). Vector art and video belong on Flow;
     # music belongs on Flow Music first, with the Gemini app as the final subscription fallback.
-    # Images and video are Flow-only: a Flow refusal never falls through to the Gemini app (it makes other styles).
-    return {"music": ["flow_music", "gemini_web"], "image": ["flow"], "video": ["flow"]}
+    # Images try Flow first and fall back to the Gemini app (gemini.google.com) when Flow cannot make them.
+    # Video stays Flow-only: the Gemini app's video controls differ too much to be a silent substitute.
+    return {"music": ["flow_music", "gemini_web"], "image": ["flow", "gemini_web"], "video": ["flow"]}
 
 
 def _default_models() -> dict[str, str]:

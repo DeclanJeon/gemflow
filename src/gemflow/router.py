@@ -1,7 +1,9 @@
 """Route a job across subscription paths, then gate the metered fallback on approval.
 
 Rules (spec 6.2-6.4):
-- fall through only on QuotaExhausted / Unsupported;
+- fall through only on QuotaExhausted / Unsupported -- plus one exception: an image that Flow could not make
+  (blocked / auth / UI drift / transient) continues on the Gemini web subscription route if one is queued.
+  Content refusals never fall through, and the metered API is not reached by that exception;
 - every other outcome stops the job; a Blocked (Flow "unusual activity") stops it with a wait hint and is
   never persisted as an account ban: the next job simply tries again;
 - a metered call needs a consumed approval, happens exactly once, and is never retried.
@@ -132,10 +134,13 @@ class Router:
         self.store.set_job(job_id, status="running")
         notes: list[str] = []
         routes = self.plan(req, job["via"], job["account"])
+        deferred: tuple[Route, str, str] | None = None  # Flow image failure, reported if the fallback also fails
         for i, route in enumerate(routes):
             last = i == len(routes) - 1
             prov = self.providers.get(route.provider)
             if prov is None:
+                continue
+            if deferred and (prov.billing == "metered" or route.provider == deferred[0].provider):
                 continue
             if prov.billing == "metered":
                 # A metered route that the user listed *before* a subscription route (Lyria -> Gemini web)
@@ -169,6 +174,10 @@ class Router:
                     notes.append(f"{route.key}: 한도 소진")
                 case Unsupported():
                     notes.append(f"{route.key}: {out.reason}")
+                case Blocked() | AuthRequired() | UiDrift() | Transient() if self._image_fallback_ahead(req, route, routes[i + 1:]):
+                    kind, detail = self._soft_failure(route, out, job_id)
+                    deferred = deferred or (route, kind, detail)
+                    notes.append(f"{route.key}: {detail}")
                 case Blocked():
                     # A rate/behaviour refusal, not a ban: nothing is stored, so the next job tries again.
                     return self._fail(job_id, route, "blocked", f"{route.key}: {BLOCKED_HINT} ({out.reason})"
@@ -186,8 +195,36 @@ class Router:
                     return self._fail(job_id, route, "refused", f"{route.key}: {out.reason}")
                 case Transient():
                     return self._fail(job_id, route, "transient", f"{route.key}: {out.detail}")
+        if deferred:
+            return self._fail(job_id, deferred[0], deferred[1], deferred[2])
         detail = "사용 가능한 경로 없음: " + "; ".join(notes)
         return self._finish(job_id, "held", "held", None, detail=detail)
+
+    def _image_fallback_ahead(self, req: GenRequest, route: Route, rest: list[Route]) -> bool:
+        """True when a failed Flow image may continue on a queued Gemini web subscription route."""
+        if req.kind != "image" or route.provider != "flow":
+            return False
+        for nxt in rest:
+            prov = self.providers.get(nxt.provider)
+            if (prov is not None and nxt.provider != "flow" and prov.billing != "metered"
+                    and not prov.unsupported_reason(req)):
+                return True
+        return False
+
+    def _soft_failure(self, route: Route, out: Outcome, job_id: str) -> tuple[str, str]:
+        match out:
+            case Blocked():
+                return "blocked", f"{route.key}: {BLOCKED_HINT} ({out.reason}) — 준비되면 `gemflow retry {job_id}`"
+            case AuthRequired():
+                return "auth", (f"{route.key}: 로그인 필요 — `gemflow auth login --account {route.account}`"
+                                f" {out.detail}".strip())
+            case UiDrift():
+                detail = f"{route.key}: {out.detail}"
+                if hint := update_hint(self.store):
+                    detail += f" | {hint}"
+                return "drift", detail
+            case _:
+                return "transient", f"{route.key}: {_detail(out)}"
 
     def approve(self, approval_id: str, method: str) -> JobResult:
         a = self.store.get_approval(approval_id)

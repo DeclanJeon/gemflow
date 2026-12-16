@@ -383,7 +383,7 @@ systemctl --user daemon-reload && systemctl --user enable --now mcp-gemflow
 
 | 키 | 기본값 | 설명 |
 |---|---|---|
-| `[order]` | image/video = `["flow"]`, music = `["flow_music","gemini_web"]` | 종류별 시도 순서(공급자 우선) |
+| `[order]` | image = `["flow","gemini_web"]`, video = `["flow"]`, music = `["flow_music","gemini_web"]` | 종류별 시도 순서(공급자 우선) |
 | `[metered]` | image/video = `"aistudio"` | 구독 소진 시 승인 후 쓰는 API |
 | `flow_image_model` | `"nano3"` | `"latest"`면 gflow 카탈로그의 최신 모델 |
 | `flow_video_model` | `"omni-1.2-flash"` | 영상 모델(고정) |

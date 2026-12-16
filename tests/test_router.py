@@ -42,8 +42,10 @@ def test_plan_provider_major_order(env):
     music = [x.key for x in r.plan(GenRequest(kind="music", prompt="p"), None, None)]
     assert music == ["flow_music:alice", "flow_music:bob", "gemini_web:alice", "gemini_web:bob", "lyria"]
     image = [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), None, None)]
-    assert image == ["flow:alice", "flow:bob", "aistudio"]  # Flow only; the Gemini app never makes images
-    assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "gemini_web", "bob")] == []
+    assert image == ["flow:alice", "flow:bob", "gemini_web:alice", "gemini_web:bob", "aistudio"]  # Flow first, Gemini web fallback
+    assert [x.key for x in r.plan(GenRequest(kind="video", prompt="p"), None, None)][:2] == ["flow:alice", "flow:bob"]
+    assert not any(x.provider == "gemini_web" for x in r.plan(GenRequest(kind="video", prompt="p"), None, None))
+    assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "gemini_web", "bob")] == ["gemini_web:bob"]
     assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "flow", "bob")] == ["flow:bob"]
     assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "api", None)] == ["aistudio"]
     assert [x.key for x in r.plan(GenRequest(kind="music", prompt="p"), "flow_music", None)] == ["flow_music:alice", "flow_music:bob"]
@@ -85,14 +87,48 @@ def test_auth_required_exit3(env):
 def test_blocked_stops_with_wait_hint_and_is_not_persisted(env):
     r, store, provs, _ = env
     provs["flow"].outcomes = {"alice": [Blocked("waf")]}
-    res = r.run(job(store, kind="image"))
+    res = r.run(job(store, kind="video"))
     # Flow refused once: the job stops with a wait hint. No account ban is stored, no other account is tried.
     assert res.status == "failed" and res.exit_code == 10 and res.route == "flow:alice"
     assert "기다릴 것" in res.detail and "gemflow retry" in res.detail and provs["aistudio"].calls == []
     provs["flow"].calls.clear()
-    again = r.run(job(store, kind="image", prompt="again"))
+    again = r.run(job(store, kind="video", prompt="again"))
     assert provs["flow"].calls[0] == ("alice", "again")  # next job tries flow:alice again, nothing was skipped
     assert again.status == "succeeded"
+
+
+@pytest.mark.parametrize("failure", [Blocked("waf"), UiDrift("selector"), Transient("net", retryable=False),
+                                     AuthRequired("login"), QuotaExhausted("limit")])
+def test_image_flow_failure_falls_back_to_gemini_web(env, failure):
+    r, store, provs, _ = env
+    provs["flow"].outcomes = {"alice": [failure], "bob": [failure]}
+    res = r.run(job(store, kind="image"))
+    assert res.status == "succeeded" and res.route == "gemini_web:alice"
+    assert provs["aistudio"].calls == []  # the metered API is never reached while a subscription route works
+
+
+def test_image_fallback_skips_gemini_web_for_flow_only_options(env):
+    r, store, provs, _ = env
+    provs["gemini_web"].unsupported = "Gemini 웹은 투명 배경을 지원하지 않음"
+    provs["flow"].outcomes = {"alice": [UiDrift("selector")]}
+    res = r.run(job(store, kind="image"))
+    assert provs["gemini_web"].calls == []
+    assert res.exit_code == 23  # the original Flow failure is reported, not a vague "no route"
+
+
+def test_video_flow_failure_never_falls_back(env):
+    r, store, provs, _ = env
+    provs["flow"].outcomes = {"alice": [UiDrift("selector")]}
+    res = r.run(job(store, kind="video"))
+    assert res.exit_code == 23 and provs["gemini_web"].calls == []
+
+
+def test_content_refusal_does_not_fall_back(env):
+    from gemflow.domain import ContentRefused
+    r, store, provs, _ = env
+    provs["flow"].outcomes = {"alice": [ContentRefused("policy")]}
+    res = r.run(job(store, kind="image"))
+    assert res.exit_code == 30 and provs["gemini_web"].calls == []
 
 
 def test_subscription_transient_retried_once(env):
@@ -182,13 +218,21 @@ def test_metered_transient_not_retried(env):
     assert rows[0]["status"] == "unknown"
 
 
-def test_image_flow_quota_goes_to_api_approval_never_to_gemini_web(env):
+def test_image_flow_quota_goes_to_gemini_web_before_api(env):
     r, store, provs, _ = env
     provs["flow"].outcomes = {"alice": [QuotaExhausted()], "bob": [QuotaExhausted()]}
     res = r.run(job(store, kind="image"))
-    assert res.status == "needs_approval"
+    assert res.status == "succeeded" and res.route == "gemini_web:alice"
     assert provs["flow"].calls == [("alice", "p"), ("bob", "p")]
-    assert provs["gemini_web"].calls == []
+    assert provs["aistudio"].calls == []
+
+
+def test_image_all_subscription_exhausted_goes_to_api_approval(env):
+    r, store, provs, _ = env
+    provs["flow"].outcomes = {"alice": [QuotaExhausted()], "bob": [QuotaExhausted()]}
+    provs["gemini_web"].outcomes = {"alice": [QuotaExhausted()], "bob": [QuotaExhausted()]}
+    res = r.run(job(store, kind="image"))
+    assert res.status == "needs_approval"
     assert provs["aistudio"].calls == []  # not called until the user approves
 
 
@@ -211,5 +255,5 @@ def test_flow_drift_mentions_recent_gflow_update(env):
     store.meta_set("gflow_updated_at", (clock.t - timedelta(hours=3)).isoformat())
     store.meta_set("gflow_current", "0.112.0")
     provs["flow"].outcomes = {"alice": [UiDrift("gflow 결과 해석 불가")]}
-    res = r.run(job(store, kind="image"))
+    res = r.run(job(store, kind="video"))
     assert res.exit_code == 23 and "gemflow updater rollback" in res.detail and "0.112.0" in res.detail

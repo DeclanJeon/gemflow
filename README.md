@@ -46,14 +46,14 @@
 | 0.2.1 | `gemflow mcp --transport http` — 에이전트 세션이 몇 개든 MCP 서버 **1개**로 운영(루프백 전용, DNS 리바인딩 방지) |
 | 0.2.0 | 계정 **차단 저장 제거**(거절은 그 작업만 실패 + 대기 안내) · 이미지·영상 **Flow 전용** · 기본 **Nano Banana 3** · `--transparent`·`--thinking`·`--project`·`--character`·UUID 참조 · `upscale` · `make`(NotebookLM) · `parallax` |
 
-**0.1.x에서 올라올 때**: `gemflow unblock`이 없어졌고(차단을 저장하지 않음), 이미지·영상은 Gemini 웹으로 넘어가지 않습니다. 설정 파일을 직접 고쳤다면 `[order]`를 확인하세요.
+**0.1.x에서 올라올 때**: `gemflow unblock`이 없어졌고(차단을 저장하지 않음), 영상은 Gemini 웹으로 넘어가지 않습니다(이미지는 Flow가 안 될 때 Gemini 웹으로 내려갑니다). 설정 파일을 직접 고쳤다면 `[order]`를 확인하세요.
 
 ## ✨ 한눈에 보기
 
 | | |
 |---|---|
 | 🎵 **음악** | Flow Music에서 먼저 만들고, 크레딧이 없으면 Gemini 웹으로 내려갑니다. A/B 결과는 둘 다 저장합니다. |
-| 🖼️ **이미지** | **Flow 전용, 기본 모델 Nano Banana 3.** 투명 배경(`--transparent`, 알파 검사), 사고 수준, 참조 최대 14장, 저장 캐릭터(`@이름`), 2K/4K 업스케일(`gemflow upscale`)을 지원합니다. |
+| 🖼️ **이미지** | **Flow 우선(기본 모델 Nano Banana 3), 안 되면 Gemini 웹(gemini.google.com).** 투명 배경(`--transparent`, 알파 검사), 사고 수준, 참조 최대 14장, 저장 캐릭터(`@이름`), 2K/4K 업스케일(`gemflow upscale`)을 지원합니다. |
 | 🎬 **영상** | **Flow 전용**(Omni 1.2 Flash). 시작 프레임(`--initial-frame`)과 참조 이미지(r2v)도 지원합니다. |
 | 📚 **NotebookLM** | `gemflow make "이 소재로 흑백만화 만들어줘"` 한 문장으로 만화·팟캐스트·영상 개요·슬라이드·인포그래픽·보고서·퀴즈·플래시카드·마인드맵·데이터 표를 만듭니다(중단돼도 이어서 진행). |
 | 🧩 **레이어 분리** | `gemflow extract`가 이미지를 배경판 + 투명 레이어 PNG로 나눕니다(Flow Image Extract, Nano Banana 3). |
@@ -145,7 +145,7 @@ gemflow parallax build spec.json --out ./site                      # 배경 → 
 ## 🔁 처리 순서
 
 **config.toml `order`가 우선순위의 정본입니다** (provider-major: 한 공급자를 모든 계정에서 시도한 뒤 다음 공급자로).
-기본값은 **이미지·영상 = Google Flow 전용, 음악 = Flow Music, 안 되면 Gemini 웹**입니다. 음악은 Gemini 웹까지 실패하면 종료하고 유료 API로 넘어가지 않습니다.
+기본값은 **이미지 = Google Flow, 안 되면 Gemini 웹 / 영상 = Google Flow 전용, 음악 = Flow Music, 안 되면 Gemini 웹**입니다. 음악은 Gemini 웹까지 실패하면 종료하고 유료 API로 넘어가지 않습니다.
 
 ```mermaid
 flowchart LR
@@ -167,7 +167,7 @@ flowchart LR
 | 종류 | 1순위 | 2순위 | 대체 (승인 필요, 과금) |
 |---|---|---|---|
 | 🎵 음악 | **Flow Music**(계정 1 → 계정 2) | Gemini 웹(구독 한도, 과금 없음) | 없음 — 실패 시 종료 |
-| 🖼️ 이미지 | **Flow**(계정 1 → 계정 2) — 기본 **Nano Banana 3** | 없음(Flow 전용) | Nano Banana 3 API(승인 후) |
+| 🖼️ 이미지 | **Flow**(계정 1 → 계정 2) — 기본 **Nano Banana 3** | Gemini 웹(Flow 실패·소진 시; `--transparent`·`--project`·`--character`는 제외) | Nano Banana 3 API(승인 후) |
 | 🎬 영상 | **Flow**(계정 1 → 계정 2) | 없음(Flow 전용) | Gemini Omni 1.2 Flash (720p 기준 약 $0.07/초) |
 
 - `gemflow routes` — 지금 설정에서 각 종류가 실제로 어떤 순서로 시도되는지, 어느 경로가 지금 불가한지(키 없음 등)를 **생성 없이** 보여줍니다.
@@ -175,7 +175,7 @@ flowchart LR
 - 다음 경로로 넘어가는 경우는 **한도 소진**, **미지원 요청**, 그리고 **앞 순서의 과금 경로가 사용 불가**한 경우입니다.
 - Google이 Flow 제출을 **거절**(`PUBLIC_ERROR_UNUSUAL_ACTIVITY` 등)하면 그 작업만 종료 코드 10으로 실패하고 "수십 분~몇 시간 뒤 풀림, 그동안 연속 제출 금지, `gemflow retry <job>`"을 안내합니다. 계정 차단을 저장하지 않으므로 다음 작업은 그대로 다시 시도합니다(예전의 `unblock` 명령은 없어졌습니다).
 - 이미지가 Flow 화면 선택자 변경(`ui-selector-drift`)으로 실패하면, 과금이 없었던 경우에 한해 **보이는 브라우저(headed)로 1회 자동 재시도**합니다(`flow_headed_retry`). 같은 계정의 Flow 제출 사이에는 **최소 간격**(`flow_submit_gap_s`, 기본 30~60초)을 둡니다.
-- 그 밖의 문제(로그인 만료, 화면 변경, 콘텐츠 거절, 일시 오류)가 생기면 다른 경로로 넘어가지 않고 멈춥니다.
+- 이미지는 Flow의 로그인 만료·화면 변경·일시 오류·차단 때도 Gemini 웹으로 넘어갑니다(Gemini 웹도 실패하면 Flow의 원래 오류를 보고). 콘텐츠 거절과 영상·음악의 그 밖의 문제는 다른 경로로 넘어가지 않고 멈춥니다.
 - 순서 바꾸기: `~/.config/gemflow/config.toml`에 `[order]` / `[metered]`를 적으면 됩니다(예: 음악을 무료로만 쓰려면 `music = ["gemini_web"]`).
 
 ## 🛡️ 비용 승인

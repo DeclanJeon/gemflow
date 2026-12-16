@@ -45,6 +45,11 @@ class GeminiWebProvider:
         self.headless = headless
 
     def unsupported_reason(self, req: GenRequest) -> str | None:
+        if req.kind == "image":
+            flow_only = [n for n, on in (("--transparent", req.transparent), ("--project", req.project),
+                                         ("--character", req.characters)) if on]
+            if flow_only:
+                return f"Gemini 웹 이미지는 Flow 전용 옵션을 지원하지 않음: {', '.join(flow_only)}"
         if req.kind == "music" and req.model:
             return "Gemini 웹은 음악 모델 직접 선택을 지원하지 않음"
         if req.kind == "video" and req.duration is not None and str(req.duration) not in config()["video_ui"]["durations"]:
