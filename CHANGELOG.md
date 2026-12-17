@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 — 2026-12-17
+- 기본 이미지 라우팅을 **Gemini 웹(gemini.google.com) 우선 → Flow(gflow) 폴백**으로 변경했습니다. 한 장씩 생성하든 한 번에 여러 장 생성하든 같은 순서를 적용합니다.
+- `--model`/`--pro`/`--thinking`/`--transparent`/`--project`/`--character`/Flow 미디어 UUID 참조는 Gemini 웹에서 지원하지 않으므로 처음부터 Flow로 라우팅합니다.
+- 이미지 구독 경로의 로그인 만료·차단·UI 변경·일시 오류는 같은 이미지 요청의 다음 구독 경로로 넘어갈 수 있습니다. 콘텐츠 거절은 여전히 즉시 중단하고, 유료 API는 승인 게이트 없이 자동 진입하지 않습니다.
+- 영상은 기존대로 **flow.google.com/Flow를 gflow 로직으로 우선** 사용합니다.
+
 ## 0.5.1 — 2026-12-12
 - Flow Music `music_video`는 live recon 기준 실제 template 카드명(`Simple`, `Modern`, `Player`, `Social video`, `Music video`)을 사용하고, 서버 생성 실패를 non-retryable `Transient`로 분류하며, 다운로드한 stems/music video에 provenance sidecar를 남깁니다.
 - Flow Music library/direct song 화면에서 곡별 More options 메뉴가 보이면 로그인 탐지 false-negative 없이 operation 계약을 검사합니다.

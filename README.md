@@ -4,12 +4,12 @@
 
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-456%20passed-3fb950?logo=pytest&logoColor=white">
+  <img alt="tests" src="https://img.shields.io/badge/tests-508%20passed-3fb950?logo=pytest&logoColor=white">
   <img alt="Gemini" src="https://img.shields.io/badge/Gemini-subscription--first-8E75B2?logo=googlegemini&logoColor=white">
   <img alt="Google Flow" src="https://img.shields.io/badge/Google%20Flow-via%20gflow-ff8a3d">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-stdio-7c5cff">
   <img alt="platform" src="https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black">
-  <img alt="status" src="https://img.shields.io/badge/status-v0.5.1-d946ef">
+  <img alt="status" src="https://img.shields.io/badge/status-v0.6.0-d946ef">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-3fb950">
 </p>
 
@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="docs/GUIDE.md"><b>📘 사용 가이드</b></a> ·
-  <a href="#-이번-업데이트-v050">이번 업데이트</a> ·
+  <a href="#-이번-업데이트-v060">이번 업데이트</a> ·
   <a href="#-한눈에-보기">한눈에 보기</a> ·
   <a href="#-이렇게-쓴다">이렇게 쓴다</a> ·
   <a href="#-처리-순서">처리 순서</a> ·
@@ -32,12 +32,13 @@
 
 ---
 
-## 🆕 이번 업데이트 (v0.5.1)
+## 🆕 이번 업데이트 (v0.6.0)
 
 > 자세한 사용법은 **[📘 사용 가이드](docs/GUIDE.md)**, 전체 변경 내역은 [CHANGELOG](CHANGELOG.md).
 
 | 버전 | 내용 |
 |---|---|
+| **0.6.0** | 기본 이미지 경로 변경 — **Gemini 웹 우선 → Flow(gflow) 폴백**, 영상은 계속 Flow/gflow 우선 |
 | **0.5.1** | live 테스트 수정 — Flow Music 실제 template/계약과 provenance sidecar, Pomelli two-phase Confirm·pending 판정, judge `.env` 키 인식 |
 | **0.5.0** | live 표면 보강 — opt-in LLM judge, Stitch 공식 MCP, Pomelli campaign 표면, Flow Music stems/template music video 실행기 |
 | **0.4.0** | 생성 오케스트레이션 — `campaign`/`site` spec pipeline, deterministic `eval`, Flow Music 고급 작업 fail-closed 표면 |
@@ -46,15 +47,15 @@
 | 0.2.1 | `gemflow mcp --transport http` — 에이전트 세션이 몇 개든 MCP 서버 **1개**로 운영(루프백 전용, DNS 리바인딩 방지) |
 | 0.2.0 | 계정 **차단 저장 제거**(거절은 그 작업만 실패 + 대기 안내) · 이미지·영상 **Flow 전용** · 기본 **Nano Banana 3** · `--transparent`·`--thinking`·`--project`·`--character`·UUID 참조 · `upscale` · `make`(NotebookLM) · `parallax` |
 
-**0.1.x에서 올라올 때**: `gemflow unblock`이 없어졌고(차단을 저장하지 않음), 영상은 Gemini 웹으로 넘어가지 않습니다(이미지는 Flow가 안 될 때 Gemini 웹으로 내려갑니다). 설정 파일을 직접 고쳤다면 `[order]`를 확인하세요.
+**0.1.x에서 올라올 때**: `gemflow unblock`이 없어졌고(차단을 저장하지 않음), 영상은 Gemini 웹으로 넘어가지 않습니다. 현재 기본 이미지 경로는 Gemini 웹 우선, 안 되면 Flow입니다. 설정 파일을 직접 고쳤다면 `[order]`를 확인하세요.
 
 ## ✨ 한눈에 보기
 
 | | |
 |---|---|
 | 🎵 **음악** | Flow Music에서 먼저 만들고, 크레딧이 없으면 Gemini 웹으로 내려갑니다. A/B 결과는 둘 다 저장합니다. |
-| 🖼️ **이미지** | **Flow 우선(기본 모델 Nano Banana 3), 안 되면 Gemini 웹(gemini.google.com).** 투명 배경(`--transparent`, 알파 검사), 사고 수준, 참조 최대 14장, 저장 캐릭터(`@이름`), 2K/4K 업스케일(`gemflow upscale`)을 지원합니다. |
-| 🎬 **영상** | **Flow 전용**(Omni 1.2 Flash). 시작 프레임(`--initial-frame`)과 참조 이미지(r2v)도 지원합니다. |
+| 🖼️ **이미지** | **Gemini 웹(gemini.google.com) 우선, 안 되면 Flow(gflow).** 한 장씩 만들거나 한 번에 여러 장 만들 때도 같은 순서입니다. 모델 지정(`--model`/`--pro`), 사고 수준, 투명 배경(`--transparent`), 참조 최대 14장, 저장 캐릭터(`@이름`), 2K/4K 업스케일(`gemflow upscale`) 같은 Flow 전용 기능은 Flow로 바로 갑니다. |
+| 🎬 **영상** | **flow.google.com/Flow 우선**(gflow 로직, Omni 1.2 Flash). 시작 프레임(`--initial-frame`)과 참조 이미지(r2v)도 지원합니다. |
 | 📚 **NotebookLM** | `gemflow make "이 소재로 흑백만화 만들어줘"` 한 문장으로 만화·팟캐스트·영상 개요·슬라이드·인포그래픽·보고서·퀴즈·플래시카드·마인드맵·데이터 표를 만듭니다(중단돼도 이어서 진행). |
 | 🧩 **레이어 분리** | `gemflow extract`가 이미지를 배경판 + 투명 레이어 PNG로 나눕니다(Flow Image Extract, Nano Banana 3). |
 | 🌄 **패럴랙스 사이트** | `gemflow parallax`가 Flow의 투명 레이어(배경·중경·전경)로 스크롤 연동 2.5D 사이트를 만듭니다. API 키·비용 승인이 필요 없습니다. |
@@ -145,7 +146,7 @@ gemflow parallax build spec.json --out ./site                      # 배경 → 
 ## 🔁 처리 순서
 
 **config.toml `order`가 우선순위의 정본입니다** (provider-major: 한 공급자를 모든 계정에서 시도한 뒤 다음 공급자로).
-기본값은 **이미지 = Google Flow, 안 되면 Gemini 웹 / 영상 = Google Flow 전용, 음악 = Flow Music, 안 되면 Gemini 웹**입니다. 음악은 Gemini 웹까지 실패하면 종료하고 유료 API로 넘어가지 않습니다.
+기본값은 **이미지 = Gemini 웹, 안 되면 Google Flow / 영상 = Google Flow(gflow) 우선, 음악 = Flow Music, 안 되면 Gemini 웹**입니다. 음악은 Gemini 웹까지 실패하면 종료하고 유료 API로 넘어가지 않습니다.
 
 ```mermaid
 flowchart LR
@@ -153,13 +154,16 @@ flowchart LR
     K -->|music| FM["🎵 Flow Music<br/>계정 1 → 계정 2"]
     FM -->|"크레딧 소진 · 미지원"| M1["Gemini 웹<br/>계정 1 → 계정 2"]
     M1 -->|"한도 소진"| H[("보류 held<br/>종료 코드 21")]
-    K -->|"image · video"| F1["🖼️🎬 Flow 전용<br/>계정 1 → 계정 2"]
+    K -->|image| G1["🖼️ Gemini 웹<br/>계정 1 → 계정 2"]
+    G1 -->|"소진 · 미지원 · 로그인/화면/일시 오류"| F1["🖼️🎬 Flow(gflow)<br/>계정 1 → 계정 2"]
+    K -->|video| F1
     F1 -->|"한도 소진"| A{{"🛡️ 승인 게이트"}}
     A -->|"승인 1건 = API 1회"| API["API<br/>Nano Banana · Omni"]
     A -->|"거절 · 비대화형"| H
     FM -->|성공| S[("파일 + .json 사이드카<br/>사용량·비용 기록")]
     F1 -->|"거절"| W["그 작업만 실패 + 대기 안내<br/>(차단 저장 없음)"]
     F1 -->|성공| S
+    G1 -->|성공| S
     M1 -->|성공| S
     API -->|성공| S
 ```
@@ -167,15 +171,15 @@ flowchart LR
 | 종류 | 1순위 | 2순위 | 대체 (승인 필요, 과금) |
 |---|---|---|---|
 | 🎵 음악 | **Flow Music**(계정 1 → 계정 2) | Gemini 웹(구독 한도, 과금 없음) | 없음 — 실패 시 종료 |
-| 🖼️ 이미지 | **Flow**(계정 1 → 계정 2) — 기본 **Nano Banana 3** | Gemini 웹(Flow 실패·소진 시; `--transparent`·`--project`·`--character`는 제외) | Nano Banana 3 API(승인 후) |
-| 🎬 영상 | **Flow**(계정 1 → 계정 2) | 없음(Flow 전용) | Gemini Omni 1.2 Flash (720p 기준 약 $0.07/초) |
+| 🖼️ 이미지 | **Gemini 웹**(계정 1 → 계정 2; 한 장·여러 장 모두) | **Flow**(gflow, 기본 **Nano Banana 3**; `--model`/`--pro`/`--thinking`/`--transparent`·`--project`·`--character`·Flow 미디어 UUID 참조는 처음부터 Flow) | Nano Banana 3 API(승인 후) |
+| 🎬 영상 | **Flow**(flow.google.com, gflow 로직; 계정 1 → 계정 2) | 없음(Flow 우선) | Gemini Omni 1.2 Flash (720p 기준 약 $0.07/초) |
 
 - `gemflow routes` — 지금 설정에서 각 종류가 실제로 어떤 순서로 시도되는지, 어느 경로가 지금 불가한지(키 없음 등)를 **생성 없이** 보여줍니다.
 - 음악은 Flow Music 크레딧이 소진되거나 요청을 지원하지 않으면 Gemini 웹으로 내려가고, Gemini 웹까지 실패하면 종료합니다. 음악의 유료 API fallback은 없습니다.
-- 다음 경로로 넘어가는 경우는 **한도 소진**, **미지원 요청**, 그리고 **앞 순서의 과금 경로가 사용 불가**한 경우입니다.
+- 다음 경로로 넘어가는 경우는 **한도 소진**, **미지원 요청**, 그리고 **앞 순서의 과금 경로가 사용 불가**한 경우입니다. 이미지는 여기에 더해 앞 구독 경로의 로그인 만료·화면 변경·일시 오류·차단도 다음 구독 경로로 넘어갑니다.
 - Google이 Flow 제출을 **거절**(`PUBLIC_ERROR_UNUSUAL_ACTIVITY` 등)하면 그 작업만 종료 코드 10으로 실패하고 "수십 분~몇 시간 뒤 풀림, 그동안 연속 제출 금지, `gemflow retry <job>`"을 안내합니다. 계정 차단을 저장하지 않으므로 다음 작업은 그대로 다시 시도합니다(예전의 `unblock` 명령은 없어졌습니다).
 - 이미지가 Flow 화면 선택자 변경(`ui-selector-drift`)으로 실패하면, 과금이 없었던 경우에 한해 **보이는 브라우저(headed)로 1회 자동 재시도**합니다(`flow_headed_retry`). 같은 계정의 Flow 제출 사이에는 **최소 간격**(`flow_submit_gap_s`, 기본 30~60초)을 둡니다.
-- 이미지는 Flow의 로그인 만료·화면 변경·일시 오류·차단 때도 Gemini 웹으로 넘어갑니다(Gemini 웹도 실패하면 Flow의 원래 오류를 보고). 콘텐츠 거절과 영상·음악의 그 밖의 문제는 다른 경로로 넘어가지 않고 멈춥니다.
+- 이미지는 Gemini 웹의 로그인 만료·화면 변경·일시 오류·차단 때 Flow로 넘어갑니다(반대로 Flow가 먼저인 사용자 지정 순서에서는 Gemini 웹으로 넘어갑니다). 두 구독 경로가 모두 실패하면 첫 구독 경로의 원래 오류를 보고합니다. 콘텐츠 거절과 영상·음악의 그 밖의 문제는 다른 경로로 넘어가지 않고 멈춥니다.
 - 순서 바꾸기: `~/.config/gemflow/config.toml`에 `[order]` / `[metered]`를 적으면 됩니다(예: 음악을 무료로만 쓰려면 `music = ["gemini_web"]`).
 
 ## 🛡️ 비용 승인
@@ -236,7 +240,7 @@ mkdir -p ~/.config/gemflow && echo 'GEMINI_API_KEY=...' > ~/.config/gemflow/.env
 ```bash
 gemflow music "비 오는 밤의 로파이 피아노" [--clip] [--json]
 gemflow image "노란 고무 오리" --aspect 1:1 -n 2 [--ref a.png|<Flow 미디어 UUID>] [--pro]
-#   Nano Banana 3 (기본): --thinking low|medium|high  --transparent(투명 배경 RGBA PNG, 알파 검사)
+#   Flow 전용 옵션은 Flow로 바로 감: --model/--pro/--thinking/--transparent(투명 배경 RGBA PNG, 알파 검사)
 #   --project <Flow 프로젝트>  --character <저장 캐릭터 ID>  프롬프트에 @이름 (참조는 최대 14장)
 gemflow upscale <media_id> --scale 2k|4k   # Flow가 만든 이미지 업스케일 (media_id = 결과 .json의 meta.media_ids)
 gemflow extract photo.png [--layers 4] [--prompt "하늘, 산, 집, 사람으로 나눠줘"]   # 이미지 → 배경판 + 투명 레이어 PNG
@@ -411,7 +415,7 @@ flowchart TD
 
 ```bash
 uv sync
-uv run pytest -q                              # 456 tests (실제 브라우저·유료 API는 쓰지 않음)
+uv run pytest -q                              # 508 tests (실제 브라우저·유료 API는 쓰지 않음)
 uv run python scripts/make_readme_assets.py   # 이 문서의 배너·스크린샷 다시 만들기
 ```
 

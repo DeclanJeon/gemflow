@@ -2,6 +2,8 @@
 
 작성 2026-12-06 · gflow는 그대로 두고 gemflow 안에서만 경로를 바꾼다.
 
+> **2026-12-17 수정 결정**: 현재 기본 이미지 경로는 이 문서의 원래 결정과 반대로 **Gemini 웹(gemini.google.com) 우선 → Flow(gflow) 폴백**이다. 한 장씩 생성하든 한 번에 여러 장 생성하든 같다. `--model`/`--pro`/`--thinking`/`--transparent`·`--project`·`--character`·Flow 미디어 UUID 참조 같은 Flow 전용 옵션은 처음부터 Flow로 간다. 영상은 계속 **flow.google.com/Flow를 gflow 로직으로 우선** 사용한다. 아래 2026-12-06 표와 매트릭스는 당시 설계 근거로 남긴다.
+
 ## 0. 결정 한 줄
 
 **"이미지·영상은 Flow, 음악은 Lyria, 안 되면 Gemini 웹."** (요구사항 그대로)

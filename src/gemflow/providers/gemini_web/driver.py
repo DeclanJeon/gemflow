@@ -47,9 +47,13 @@ class GeminiWebProvider:
     def unsupported_reason(self, req: GenRequest) -> str | None:
         if req.kind == "image":
             flow_only = [n for n, on in (("--transparent", req.transparent), ("--project", req.project),
-                                         ("--character", req.characters)) if on]
+                                         ("--character", req.characters), ("--thinking", req.thinking),
+                                         ("--pro", req.pro), ("--model", req.model)) if on]
             if flow_only:
                 return f"Gemini 웹 이미지는 Flow 전용 옵션을 지원하지 않음: {', '.join(flow_only)}"
+            if any(re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", r)
+                   and not Path(r).is_file() for r in req.refs):
+                return "Gemini 웹 이미지는 Flow 미디어 UUID 참조를 지원하지 않음"
         if req.kind == "music" and req.model:
             return "Gemini 웹은 음악 모델 직접 선택을 지원하지 않음"
         if req.kind == "video" and req.duration is not None and str(req.duration) not in config()["video_ui"]["durations"]:

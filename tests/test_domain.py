@@ -31,7 +31,7 @@ def test_paths_respect_gemflow_home(gemflow_home):
 def test_settings_defaults():
     s = Settings.load()
     assert s.order["music"] == ["flow_music", "gemini_web"]  # Flow Music first, Gemini app final fallback
-    assert s.order["image"] == ["flow", "gemini_web"]  # Flow first, Gemini web image fallback
+    assert s.order["image"] == ["gemini_web", "flow"]  # Gemini web first, Flow image fallback
     assert s.order["video"] == ["flow"]  # video stays Flow-only
     assert s.flow_image_model == "nano3"  # Nano Banana 3 by default
     assert s.models["image"] == "gemini-nano-banana-3"

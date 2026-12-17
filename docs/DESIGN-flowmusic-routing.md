@@ -2,6 +2,8 @@
 
 작성 2026-12-08 · 상태: 구현 반영됨 (live recon은 로그인된 계정에서 별도 실행)
 
+> **2026-12-17 이후 참고**: 이 문서의 이미지 경로 예시는 음악 개편 당시 상태다. 현재 기본 이미지 경로는 Gemini 웹 우선 → Flow 폴백이며, 영상 기본은 Flow만이다. 음악 라우팅 결론은 그대로다.
+
 ## 0. 결정 한 줄
 
 **이미지·영상은 Google Flow(`flow.google.com`, gflow), 음악은 Google Flow Music(`flowmusic.app`)을 쓰고, 구독 fallback은 Gemini 웹(`gemini.google.com`)으로 둔다. 음악의 과금 Lyria API 경로는 제거한다.**

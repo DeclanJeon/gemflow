@@ -37,12 +37,12 @@ def job(store, kind="music", prompt="p", via=None, account=None):
 
 
 def test_plan_provider_major_order(env):
-    """config.toml `order` is the authority: Flow/Lyria first on every account before the next provider."""
+    """config.toml `order` is the authority: one provider on every account before the next provider."""
     r, *_ = env
     music = [x.key for x in r.plan(GenRequest(kind="music", prompt="p"), None, None)]
     assert music == ["flow_music:alice", "flow_music:bob", "gemini_web:alice", "gemini_web:bob", "lyria"]
     image = [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), None, None)]
-    assert image == ["flow:alice", "flow:bob", "gemini_web:alice", "gemini_web:bob", "aistudio"]  # Flow first, Gemini web fallback
+    assert image == ["gemini_web:alice", "gemini_web:bob", "flow:alice", "flow:bob", "aistudio"]  # Gemini web first, Flow fallback
     assert [x.key for x in r.plan(GenRequest(kind="video", prompt="p"), None, None)][:2] == ["flow:alice", "flow:bob"]
     assert not any(x.provider == "gemini_web" for x in r.plan(GenRequest(kind="video", prompt="p"), None, None))
     assert [x.key for x in r.plan(GenRequest(kind="image", prompt="p"), "gemini_web", "bob")] == ["gemini_web:bob"]
@@ -99,12 +99,39 @@ def test_blocked_stops_with_wait_hint_and_is_not_persisted(env):
 
 @pytest.mark.parametrize("failure", [Blocked("waf"), UiDrift("selector"), Transient("net", retryable=False),
                                      AuthRequired("login"), QuotaExhausted("limit")])
-def test_image_flow_failure_falls_back_to_gemini_web(env, failure):
+def test_image_gemini_failure_falls_back_to_flow(env, failure):
     r, store, provs, _ = env
-    provs["flow"].outcomes = {"alice": [failure], "bob": [failure]}
+    r.settings.order["image"] = ["gemini_web", "flow"]  # independent of the defaults being migrated
+    provs["gemini_web"].outcomes = {"alice": [failure], "bob": [failure]}
+    res = r.run(job(store, kind="image"))
+    assert res.status == "succeeded" and res.route == "flow:alice"
+    assert provs["aistudio"].calls == []  # the metered API is never reached while a subscription route works
+
+
+def test_image_flow_failure_still_falls_back_to_gemini_with_legacy_order(env):
+    r, store, provs, _ = env
+    r.settings.order["image"] = ["flow", "gemini_web"]
+    provs["flow"].outcomes = {"alice": [UiDrift("selector")], "bob": [UiDrift("selector")]}
     res = r.run(job(store, kind="image"))
     assert res.status == "succeeded" and res.route == "gemini_web:alice"
-    assert provs["aistudio"].calls == []  # the metered API is never reached while a subscription route works
+    assert provs["aistudio"].calls == []
+
+
+def test_image_soft_failure_tries_remaining_gemini_accounts_before_flow(env):
+    r, store, provs, _ = env
+    provs["gemini_web"].outcomes = {"alice": [AuthRequired("login")]}  # bob still succeeds
+    res = r.run(job(store, kind="image"))
+    assert res.status == "succeeded" and res.route == "gemini_web:bob"
+    assert provs["flow"].calls == []
+
+
+def test_flow_only_image_options_skip_gemini_and_start_on_flow(env):
+    r, store, provs, _ = env
+    provs["gemini_web"].unsupported_reason = lambda req: "Flow 전용 옵션" if req.transparent else None
+    jid = store.create_job(GenRequest(kind="image", prompt="p", transparent=True), None, None)
+    res = r.run(jid)
+    assert res.status == "succeeded" and res.route == "flow:alice"
+    assert provs["gemini_web"].calls == []
 
 
 def test_image_fallback_skips_gemini_web_for_flow_only_options(env):
@@ -126,9 +153,9 @@ def test_video_flow_failure_never_falls_back(env):
 def test_content_refusal_does_not_fall_back(env):
     from gemflow.domain import ContentRefused
     r, store, provs, _ = env
-    provs["flow"].outcomes = {"alice": [ContentRefused("policy")]}
+    provs["gemini_web"].outcomes = {"alice": [ContentRefused("policy")]}
     res = r.run(job(store, kind="image"))
-    assert res.exit_code == 30 and provs["gemini_web"].calls == []
+    assert res.exit_code == 30 and provs["flow"].calls == []
 
 
 def test_subscription_transient_retried_once(env):
@@ -218,12 +245,12 @@ def test_metered_transient_not_retried(env):
     assert rows[0]["status"] == "unknown"
 
 
-def test_image_flow_quota_goes_to_gemini_web_before_api(env):
+def test_image_gemini_quota_goes_to_flow_before_api(env):
     r, store, provs, _ = env
-    provs["flow"].outcomes = {"alice": [QuotaExhausted()], "bob": [QuotaExhausted()]}
+    provs["gemini_web"].outcomes = {"alice": [QuotaExhausted()], "bob": [QuotaExhausted()]}
     res = r.run(job(store, kind="image"))
-    assert res.status == "succeeded" and res.route == "gemini_web:alice"
-    assert provs["flow"].calls == [("alice", "p"), ("bob", "p")]
+    assert res.status == "succeeded" and res.route == "flow:alice"
+    assert provs["gemini_web"].calls == [("alice", "p"), ("bob", "p")]
     assert provs["aistudio"].calls == []
 
 

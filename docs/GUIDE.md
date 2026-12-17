@@ -40,13 +40,13 @@ gemflow doctor                        # 점검 (한도·비용을 쓰지 않음)
 - 계정 이름은 아무거나 쓸 수 있고, **먼저 등록한 계정이 우선순위가 높습니다.** `gemflow accounts list`로 확인합니다.
 - 결과 파일은 `~/gemflow-output/<종류>/<날짜>/`에 저장되고, 파일마다 `.json` 사이드카(프롬프트·경로·비용·모델·`media_ids`)가 붙습니다.
 
-> **한 줄 요약**: 이미지·영상은 **Flow 전용**(구독 한도), 음악은 Flow Music → Gemini 웹. 한도가 소진되면 이미지·영상만 **승인 후** 유료 API로 넘어갑니다.
+> **한 줄 요약**: 이미지는 **Gemini 웹 우선 → Flow(gflow)**, 영상은 **flow.google.com/Flow(gflow) 우선**, 음악은 Flow Music → Gemini 웹. 한도가 소진되면 이미지·영상만 **승인 후** 유료 API로 넘어갑니다.
 
 ---
 
 ## 2. 이미지
 
-기본 모델은 **Nano Banana 3**(Flow)입니다.
+기본은 **Gemini 웹(gemini.google.com) 우선**입니다. 한 장씩 생성하거나 한 번에 여러 장 생성할 때도 Gemini 웹을 먼저 시도하고, 실패·소진·미지원이면 Flow로 내려갑니다. Flow에서 만들 때의 기본 모델은 **Nano Banana 3**입니다. `--model`/`--pro`/`--thinking`/`--transparent`·`--project`·`--character`·Flow 미디어 UUID 참조처럼 Gemini 웹이 지원하지 않는 옵션은 처음부터 Flow로 갑니다.
 
 ```bash
 gemflow image "노란 고무 오리, 스튜디오 조명" --aspect 1:1
@@ -383,7 +383,7 @@ systemctl --user daemon-reload && systemctl --user enable --now mcp-gemflow
 
 | 키 | 기본값 | 설명 |
 |---|---|---|
-| `[order]` | image = `["flow","gemini_web"]`, video = `["flow"]`, music = `["flow_music","gemini_web"]` | 종류별 시도 순서(공급자 우선) |
+| `[order]` | image = `["gemini_web","flow"]`, video = `["flow"]`, music = `["flow_music","gemini_web"]` | 종류별 시도 순서(공급자 우선) |
 | `[metered]` | image/video = `"aistudio"` | 구독 소진 시 승인 후 쓰는 API |
 | `flow_image_model` | `"nano3"` | `"latest"`면 gflow 카탈로그의 최신 모델 |
 | `flow_video_model` | `"omni-1.2-flash"` | 영상 모델(고정) |

@@ -1,9 +1,9 @@
 """Route a job across subscription paths, then gate the metered fallback on approval.
 
 Rules (spec 6.2-6.4):
-- fall through only on QuotaExhausted / Unsupported -- plus one exception: an image that Flow could not make
-  (blocked / auth / UI drift / transient) continues on the Gemini web subscription route if one is queued.
-  Content refusals never fall through, and the metered API is not reached by that exception;
+- fall through only on QuotaExhausted / Unsupported -- plus one exception: an image that a subscription
+  provider could not make (blocked / auth / UI drift / transient) continues on the next queued image
+  subscription route. Content refusals never fall through, and the metered API is not reached by that exception;
 - every other outcome stops the job; a Blocked (Flow "unusual activity") stops it with a wait hint and is
   never persisted as an account ban: the next job simply tries again;
 - a metered call needs a consumed approval, happens exactly once, and is never retried.
@@ -81,8 +81,7 @@ class Router:
         """Routes in **provider priority** order, as written in config.toml.
 
         ``order`` is the authority: the first provider listed is tried first on every account before the
-        next provider gets a turn. That is what "이미지·영상은 Flow, 음악은 Flow Music, 안 되면 Gemini 웹" means
-        operationally. A metered provider (Lyria API) may appear in ``order``; it carries no account and
+        next provider gets a turn. A metered provider (Lyria API) may appear in ``order``; it carries no account and
         the router still gates it behind approval. ``metered`` is the last-resort API for kinds that do
         not name one themselves.
         """
@@ -134,13 +133,13 @@ class Router:
         self.store.set_job(job_id, status="running")
         notes: list[str] = []
         routes = self.plan(req, job["via"], job["account"])
-        deferred: tuple[Route, str, str] | None = None  # Flow image failure, reported if the fallback also fails
+        deferred: tuple[Route, str, str] | None = None  # first soft image failure, reported if fallbacks also fail
         for i, route in enumerate(routes):
             last = i == len(routes) - 1
             prov = self.providers.get(route.provider)
             if prov is None:
                 continue
-            if deferred and (prov.billing == "metered" or route.provider == deferred[0].provider):
+            if deferred and prov.billing == "metered":
                 continue
             if prov.billing == "metered":
                 # A metered route that the user listed *before* a subscription route (Lyria -> Gemini web)
@@ -201,12 +200,12 @@ class Router:
         return self._finish(job_id, "held", "held", None, detail=detail)
 
     def _image_fallback_ahead(self, req: GenRequest, route: Route, rest: list[Route]) -> bool:
-        """True when a failed Flow image may continue on a queued Gemini web subscription route."""
-        if req.kind != "image" or route.provider != "flow":
+        """True when a failed image subscription route may continue on a different queued provider."""
+        if req.kind != "image":
             return False
         for nxt in rest:
             prov = self.providers.get(nxt.provider)
-            if (prov is not None and nxt.provider != "flow" and prov.billing != "metered"
+            if (prov is not None and nxt.provider != route.provider and prov.billing != "metered"
                     and not prov.unsupported_reason(req)):
                 return True
         return False

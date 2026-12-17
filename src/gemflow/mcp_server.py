@@ -204,9 +204,9 @@ async def gemflow_music_video(target: str, instruction: str, account: str | None
     return _run_music_op("music_video", target, instruction=instruction, account=account, execute=execute, out_dir=out_dir)
 
 
-@server.tool(description="이미지 생성 (Flow의 Nano Banana 3 → 소진 시 승인 후 Nano Banana API). refs는 로컬 파일 또는 Flow 미디어 "
+@server.tool(description="이미지 생성 (Gemini 웹 gemini.google.com 우선 → 실패/미지원 시 Flow의 Nano Banana 3 → 소진 시 승인 후 Nano Banana API). refs는 로컬 파일 또는 Flow 미디어 "
              "UUID(최대 14장), thinking은 low/medium/high, project는 같은 Flow 프로젝트에서 이어 만들 때, "
-             "characters는 저장된 Flow 캐릭터 ID, transparent=true면 투명 배경 RGBA PNG(알파 검사). 프롬프트에 @이름으로 저장 캐릭터를 부를 수 있다. " + APPROVAL_RULE)
+             "characters는 저장된 Flow 캐릭터 ID, transparent=true면 투명 배경 RGBA PNG(알파 검사). model/pro/thinking/project/characters/transparent/UUID refs는 Flow로 바로 라우팅된다. 프롬프트에 @이름으로 저장 캐릭터를 부를 수 있다. " + APPROVAL_RULE)
 async def gemflow_image(prompt: str, refs: list[str] | None = None, aspect: str | None = None, count: int = 1,
                         pro: bool = False, model: str | None = None, thinking: Literal["low", "medium", "high"] | None = None,
                         project: str | None = None, characters: list[str] | None = None,
@@ -236,7 +236,7 @@ async def gemflow_image_upscale(media_id: str, scale: Literal["2k", "4k"] = "2k"
     return json.dumps(res, ensure_ascii=False)
 
 
-@server.tool(description="영상 생성 (Flow → Gemini 웹 → 승인 후 Omni API). " + APPROVAL_RULE)
+@server.tool(description="영상 생성 (flow.google.com/Flow를 gflow 로직으로 우선 사용 → 소진 시 승인 후 Omni API). " + APPROVAL_RULE)
 async def gemflow_video(prompt: str, initial_frame: str | None = None, refs: list[str] | None = None,
                         aspect: str | None = None, duration: int | None = None,
                         via: Via = None, account: str | None = None) -> str:

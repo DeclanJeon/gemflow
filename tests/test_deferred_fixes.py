@@ -41,7 +41,7 @@ def test_m1_flow_video_quota_does_not_block_flow_images(env):
     r.run(job(store, kind="video"))
     assert store.quota_blocked_until("flow:alice:video")
     provs["flow"].calls.clear()
-    res = r.run(job(store, kind="image", prompt="img"))
+    res = r.run(job(store, kind="image", prompt="img", via="flow"))
     assert res.route == "flow:alice" and provs["flow"].calls == [("alice", "img")]
 
 

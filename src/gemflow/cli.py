@@ -221,16 +221,16 @@ def music_video(target, instruction, account, execute, out_dir, as_json):
               help="참조 이미지: 로컬 파일 경로 또는 이미 올라간 Flow 미디어 ID(UUID). Nano Banana 3은 최대 14장")
 @click.option("--aspect", default=None)
 @click.option("-n", "--count", default=1, type=click.IntRange(1, 4))
-@click.option("--pro", is_flag=True, help="Nano Banana Pro")
-@click.option("--model", default=None, help="모델 직접 지정 (Flow: nano3/nano-pro/nano2 …; 기본은 Nano Banana 3)")
+@click.option("--pro", is_flag=True, help="Nano Banana Pro (사용하면 Flow로 라우팅)")
+@click.option("--model", default=None, help="모델 직접 지정 (Flow: nano3/nano-pro/nano2 …; 사용하면 Flow로 라우팅, 기본은 Nano Banana 3)")
 @click.option("--thinking", type=click.Choice(["low", "medium", "high"]), default=None,
-              help="Nano Banana 생각 수준 (Flow 설정창 값)")
+              help="Nano Banana 생각 수준 (Flow 설정창 값; 사용하면 Flow로 라우팅)")
 @click.option("--transparent", is_flag=True, help="투명 배경 PNG(RGBA)로 생성하고 알파를 검사")
 @click.option("--project", default=None, help="이 Flow 프로젝트 안에서 생성 (시리즈 일관성)")
 @click.option("--character", "characters", multiple=True, help="저장된 Flow 캐릭터 엔티티 ID (--project 필요, 반복 가능)")
 @common
 def image(prompt, refs, aspect, count, pro, model, thinking, transparent, project, characters, via, account, as_json):
-    """이미지 생성 (Flow Nano Banana). 프롬프트에 @이름 으로 저장된 캐릭터를 부를 수 있음."""
+    """이미지 생성 (Gemini 웹 우선, Flow Nano Banana 폴백). @이름으로 저장된 Flow 캐릭터를 부를 수 있음."""
     _check_refs(refs)
     _run(GenRequest(kind="image", prompt=prompt, refs=tuple(refs), aspect=aspect, count=count, pro=pro,
                     model=model, thinking=thinking, project=project, characters=tuple(characters),
