@@ -1,0 +1,73 @@
+# Google Flow web UI hooks (recon 2026-12-18, ko-KR UI, Ultra plan, https://flow.google.com).
+# Flow now opens projects in a chat-first "agent" composer. Typing "/" in it offers direct generation commands:
+# /image, /video, /animate (start+end frame). Direct commands skip the agent and cost the listed credits.
+[ui]
+home = "https://flow.google.com/"
+project_url = "https://flow.google.com/project/{id}"
+cookie_accept = "동의함"
+tour_skip = "건너뛰기"                        # 5-step onboarding tour shown on the first project visit
+new_project = "새 프로젝트"                   # button on the home "프로젝트" tab (ligature "add")
+projects_tab = "프로젝트"                     # tab on home
+project_title_input = "input[aria-label='수정 가능한 텍스트']"
+project_title = "gemflow"                      # name given to the project gemflow creates and reuses
+prompt_input = "div[role='textbox'][contenteditable='true']"
+slash_menu_option = "option"                   # role of the entries of the "/" menu (text contains /image ...)
+commands = { image = "/image", video = "/video", animate = "/animate" }
+clear_command = "명령어 삭제"
+settings_button = "설정 트리거"                 # opens the popover with aspect / model / duration / count
+generate_button = "생성 시작"
+aspect_button = "가로세로 비율"                 # image: dropdown, menuitemradio per ratio
+model_button = "모델 제품군 선택"               # dropdown of menuitems
+tile = "flow-grid-tile-container"              # one media tile (role=group, aria-label = title)
+media_id = "[data-media-id]"                   # on the tile's <img>
+tile_download = "다운로드"                      # exact aria-label of the tile's download button (direct download)
+duration_slider = "input[aria-label='길이']"   # Omni: range 0..12, seconds = 3 + value (keys Home/ArrowRight)
+progress_text = "^\\d+%$"                       # "27%" shown on a tile while it is being made / uploaded
+credit_text = "(\\d[\\d,]*)\\s*크레딧"             # popover: "생성 시 21 크레딧이 사용됩니다"
+needs_prompt_tooltip = "프롬프트를 입력해야 합니다"
+
+[models]
+# alias (lower-case, as users type it) -> label shown in the model dropdown
+image_default = "Nano Banana 3"
+video_default = "Omni 1.2 Flash"
+[models.image]
+"nano3" = "Nano Banana 3"
+"nano-banana-3" = "Nano Banana 3"
+"nano-pro" = "Nano Banana Pro"
+"nano2" = "Nano Banana 2.1"
+"nano2.1" = "Nano Banana 2.1"
+"nano2-lite" = "Nano Banana 2 Lite"
+"nano-lite" = "Nano Banana 2 Lite"
+[models.video]
+"omni" = "Omni 1.2 Flash"
+"omni-1.2-flash" = "Omni 1.2 Flash"
+"veo-lite" = "Veo 3.1 - Lite"
+"veo" = "Veo 3.1 - Lite"
+
+[image]
+aspects = ["8:1", "4:1", "21:9", "16:9", "3:2", "4:3", "5:4", "1:8", "1:4", "9:16", "2:3", "3:4", "4:5", "1:1"]
+thinking = { low = "낮음", medium = "보통", high = "높음" }   # Nano Banana 3 / 2.1 only
+resolutions = ["1K", "2K"]                                    # Nano Banana 3 only
+[video]
+aspects = ["16:9", "9:16"]
+veo_durations = [4, 6, 8]                                      # radios "4초" ...
+omni_durations = [3, 15]                                       # slider range (seconds)
+omni_resolutions = ["360p", "720p"]
+
+[timeouts_s]
+image = 300
+video = 900
+
+# Lower-cased substrings searched in toasts / dialogs / error tiles. Keep them sentence-specific. Phrases marked
+# (guess) have not been seen live yet: extend the lists when a real message is observed.
+[states]
+quota = ["크레딧이 부족", "크레딧이 모자", "not enough credits", "insufficient credits", "out of credits", "크레딧을 모두 사용",
+         "사용량 한도", "한도에 도달", "한도를 초과", "daily limit", "rate limit"]
+capacity = ["최대 용량에 도달", "트래픽이 비정상적으로 높", "at maximum capacity", "high demand", "수요가 많"]
+blocked = ["unusual activity", "비정상적인 활동", "public_error_unusual_activity", "비정상적인 트래픽", "자동화된 쿼리", "로봇이 아닙니다",
+           "not a robot"]
+blocked_urls = ["google.com/sorry/", "/recaptcha/"]
+refused = ["안전 가이드라인", "정책을 위반", "정책에 위배", "생성할 수 없는 콘텐츠", "콘텐츠 정책", "prohibited", "violates", "safety guidelines",
+           "can't help with", "만들 수 없습니다", "생성할 수 없습니다"]
+error = ["문제가 발생했습니다", "오류가 발생했습니다", "생성하지 못했습니다", "생성에 실패", "something went wrong", "failed to generate",
+         "다시 시도해 주세요", "try again"]

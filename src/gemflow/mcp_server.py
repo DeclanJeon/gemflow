@@ -68,7 +68,7 @@ async def _submit(req: GenRequest, via: str | None, account: str | None) -> str:
     return _out(res)
 
 
-Via = Literal["gemini_web", "flow_music", "api"] | None
+Via = Literal["flow", "gemini_web", "flow_music", "api"] | None
 
 
 @server.tool(description="음악 생성 (Gemini 웹 에이전트 → Flow Music, 이후 종료). " + APPROVAL_RULE)
@@ -127,15 +127,16 @@ async def gemflow_music_video(target: str, instruction: str, account: str | None
     return _run_music_op("music_video", target, instruction=instruction, account=account, execute=execute, out_dir=out_dir)
 
 
-@server.tool(description="이미지 생성 (gemini.google.com 에이전트 → 소진 시 승인 후 Nano Banana API). refs는 로컬 파일 경로. " + APPROVAL_RULE)
+@server.tool(description="이미지 생성 (flow.google.com 우선 → 막히면 gemini.google.com 에이전트 → 소진 시 승인 후 Nano Banana API). refs는 로컬 파일 경로(복사·붙여넣기로 첨부). " + APPROVAL_RULE)
 async def gemflow_image(prompt: str, refs: list[str] | None = None, aspect: str | None = None, count: int = 1,
-                        pro: bool = False, model: str | None = None, via: Via = None,
+                        pro: bool = False, model: str | None = None,
+                        thinking: Literal["low", "medium", "high"] | None = None, via: Via = None,
                         account: str | None = None) -> str:
     return await _submit(GenRequest(kind="image", prompt=prompt, refs=tuple(refs or ()), aspect=aspect,
-                                    count=count, pro=pro, model=model), via, account)
+                                    count=count, pro=pro, model=model, thinking=thinking), via, account)
 
 
-@server.tool(description="영상 생성 (gemini.google.com 에이전트 → 소진 시 승인 후 Omni API). " + APPROVAL_RULE)
+@server.tool(description="영상 생성 (flow.google.com 우선 → 막히면 gemini.google.com 에이전트 → 소진 시 승인 후 Omni API). " + APPROVAL_RULE)
 async def gemflow_video(prompt: str, initial_frame: str | None = None, refs: list[str] | None = None,
                         aspect: str | None = None, duration: int | None = None,
                         via: Via = None, account: str | None = None) -> str:

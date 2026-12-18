@@ -75,8 +75,8 @@ def _check_refs(refs) -> None:
 
 
 _common = [
-    click.option("--via", type=click.Choice(["flow_music", "gemini_web", "api"]), default=None,
-                 help="경로 고정: gemini_web(에이전트, 기본) | flow_music(음악) | api (api여도 승인은 받음)"),
+    click.option("--via", type=click.Choice(["flow", "flow_music", "gemini_web", "api"]), default=None,
+                 help="경로 고정: flow(flow.google.com, 이미지·영상 기본) | gemini_web(에이전트) | flow_music(음악) | api (api여도 승인은 받음)"),
     click.option("--account", default=None, help="이 계정만 사용 (gemflow accounts list 참고)"),
     click.option("--json", "as_json", is_flag=True, help="JSON 출력, 승인 질문 없음"),
 ]
@@ -91,7 +91,7 @@ def common(f):
 @click.group()
 @click.version_option(package_name="gemflow")
 def main() -> None:
-    """gemini.google.com 에이전트(구독)로 음악·이미지·영상을 만들고, 이미지·영상만 소진 시 승인 후 API로 대체."""
+    """flow.google.com(이미지·영상)과 gemini.google.com 에이전트(구독)로 음악·이미지·영상을 만들고, 이미지·영상만 소진 시 승인 후 API로 대체."""
 
 
 @main.command()
@@ -102,6 +102,8 @@ def main() -> None:
 @common
 def music(prompt, clip, refs, model, via, account, as_json):
     """음악 생성."""
+    if via == "flow":
+        raise click.UsageError("Google Flow는 음악을 만들지 않음 — 음악은 gemini_web 또는 flow_music 사용")
     if via == "api":
         raise click.UsageError("음악 API fallback은 없음 — gemini_web 또는 flow_music을 사용")
     _run(GenRequest(kind="music", prompt=prompt, clip=clip, refs=tuple(refs), model=model),
@@ -199,14 +201,15 @@ def music_video(target, instruction, account, execute, out_dir, as_json):
 @click.option("--ref", "refs", multiple=True, help="참조 이미지 로컬 파일 경로 (반복 가능)")
 @click.option("--aspect", default=None)
 @click.option("-n", "--count", default=1, type=click.IntRange(1, 4))
-@click.option("--pro", is_flag=True, help="Nano Banana Pro (API 경로 전용)")
-@click.option("--model", default=None, help="모델 직접 지정 (API 경로 전용)")
+@click.option("--pro", is_flag=True, help="Nano Banana Pro (Flow/API 경로)")
+@click.option("--model", default=None, help="모델 지정: Flow nano3|nano-pro|nano2|nano2-lite (Gemini 웹은 미지원)")
+@click.option("--thinking", type=click.Choice(["low", "medium", "high"]), default=None, help="Nano Banana 생각 수준 (Flow)")
 @common
-def image(prompt, refs, aspect, count, pro, model, via, account, as_json):
-    """이미지 생성 (gemini.google.com 에이전트)."""
+def image(prompt, refs, aspect, count, pro, model, thinking, via, account, as_json):
+    """이미지 생성 (Flow → 막히면 gemini.google.com 에이전트)."""
     _check_refs(refs)
     _run(GenRequest(kind="image", prompt=prompt, refs=tuple(refs), aspect=aspect, count=count, pro=pro,
-                    model=model),
+                    model=model, thinking=thinking),
          via, account, as_json)
 
 
@@ -217,7 +220,7 @@ def image(prompt, refs, aspect, count, pro, model, via, account, as_json):
               help="참조 이미지 (r2v, 모델별 최대 3~7장; --initial-frame과 동시 사용 불가)")
 @click.option("--aspect", type=click.Choice(["9:16", "16:9"]), default=None)
 @click.option("--duration", type=click.IntRange(3, 15), default=None)
-@click.option("--model", default=None, help="모델 직접 지정 (API 경로 전용)")
+@click.option("--model", default=None, help="모델 지정: Flow omni|veo-lite (Gemini 웹은 미지원)")
 @common
 def video(prompt, frame, refs, aspect, duration, model, via, account, as_json):
     """영상 생성."""

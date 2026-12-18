@@ -276,3 +276,19 @@ def test_metered_unsupported_without_key(env):
     assert res.status == "held" and res.exit_code == 21 and "GEMINI_API_KEY" in res.detail
 
 
+
+
+def test_video_flow_block_continues_on_the_gemini_agent(env):
+    r, store, provs, _ = env
+    r.settings.order["video"] = ["flow", "gemini_web"]
+    provs["flow"].outcomes = {"alice": [Blocked("unusual activity")], "bob": [Blocked("unusual activity")]}
+    res = r.run(job(store, kind="video"))
+    assert res.status == "succeeded" and res.route.startswith("gemini_web")
+
+
+def test_video_timeout_never_resubmits_on_the_next_provider(env):
+    r, store, provs, _ = env
+    r.settings.order["video"] = ["flow", "gemini_web"]
+    provs["flow"].outcomes = {"alice": [Transient("timeout", retryable=False)]}
+    res = r.run(job(store, kind="video"))
+    assert res.status == "failed" and provs["gemini_web"].calls == []

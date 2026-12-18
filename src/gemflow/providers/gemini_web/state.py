@@ -35,10 +35,11 @@ def parse_reset(text: str, now: datetime) -> datetime | None:
     return t if t > now else t + timedelta(days=1)
 
 
-def classify(text: str, url: str, now: datetime) -> Outcome | None:
-    """``now`` should be timezone-aware local time; a naive value is treated as local."""
+def classify(text: str, url: str, now: datetime, states: dict | None = None) -> Outcome | None:
+    """``now`` should be timezone-aware local time; a naive value is treated as local. ``states`` overrides the
+    Gemini phrase lists (the Flow surface passes its own)."""
     now = now.astimezone() if now.tzinfo is None else now
-    st = config()["states"]
+    st = states or config()["states"]
     if any(u in url for u in st["blocked_urls"]):
         return Blocked(f"Google 차단 페이지: {url[:120]}")
     if "accounts.google.com" in url or "/signin" in url:

@@ -160,7 +160,10 @@ class Router:
                     notes.append(f"{route.key}: 한도 소진")
                 case Unsupported():
                     notes.append(f"{route.key}: {out.reason}")
-                case Blocked() | AuthRequired() | UiDrift() | Transient() if self._image_fallback_ahead(req, route, routes[i + 1:]):
+                case Blocked() | AuthRequired() | UiDrift() | Transient() if (
+                        self._image_fallback_ahead(req, route, routes[i + 1:])
+                        # a video that may still be rendering must not be re-submitted elsewhere (double spend)
+                        and not (req.kind == "video" and isinstance(out, Transient) and not out.retryable)):
                     kind, detail = self._soft_failure(route, out, job_id)
                     deferred = deferred or (route, kind, detail)
                     notes.append(f"{route.key}: {detail}")
@@ -185,8 +188,8 @@ class Router:
         return self._finish(job_id, "held", "held", None, detail=detail)
 
     def _image_fallback_ahead(self, req: GenRequest, route: Route, rest: list[Route]) -> bool:
-        """True when a failed image subscription route may continue on a different queued provider."""
-        if req.kind != "image":
+        """True when a failed image/video subscription route may continue on a different queued provider."""
+        if req.kind not in ("image", "video"):
             return False
         for nxt in rest:
             prov = self.providers.get(nxt.provider)

@@ -8,7 +8,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from gemflow import paths
+from gemflow import human, paths
 
 
 ACCOUNT_NAME = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
@@ -29,9 +29,10 @@ def _toml_key(k: str) -> str:
 
 
 def _default_order() -> dict[str, list[str]]:
-    # Provider priority (first = tried first on every account). Everything goes through the Gemini web agent
-    # (gemini.google.com/agent); Flow Music stays as the music fallback.
-    return {"music": ["gemini_web", "flow_music"], "image": ["gemini_web"], "video": ["gemini_web"]}
+    # Provider priority (first = tried first on every account). Images and video go to Google Flow
+    # (flow.google.com) first and continue on the Gemini web agent (gemini.google.com/agent) when Flow is blocked
+    # or fails; music uses the Gemini agent first and Flow Music second.
+    return {"music": ["gemini_web", "flow_music"], "image": ["flow", "gemini_web"], "video": ["flow", "gemini_web"]}
 
 
 def _default_models() -> dict[str, str]:
@@ -60,6 +61,13 @@ class Settings:
     # Gemini web surface: "agent" = gemini.google.com/agent (the persistent Gemini Agent thread, default);
     # "chat" = the legacy gemini.google.com/app new-chat flow with the 업로드 및 도구 menu.
     gemini_web_surface: str = "agent"
+    # Google Flow (flow.google.com) driven in the browser by gemflow itself, with human-paced input (gemflow.human).
+    flow_image_model: str = "Nano Banana 3"   # alias (nano3, nano-pro, nano2, nano2-lite) or the dropdown label
+    flow_image_resolution: str = "2K"          # Nano Banana 3 only: 1K | 2K
+    flow_video_model: str = "Omni 1.2 Flash"  # alias (omni, veo-lite) or the dropdown label
+    flow_video_resolution: str = "720p"        # Omni only: 360p | 720p
+    flow_max_credits: int = 100                # refuse a generation whose popover cost exceeds this
+    flow_max_per_hour: int = human.HOURLY_CAP       # self-imposed hourly submit cap (a person does not generate non-stop)
     # Chat surface only: model mode used for generation ("" = leave whatever the account has). The agent surface
     # has no mode menu.
     gemini_web_mode: str = "자동 모드"

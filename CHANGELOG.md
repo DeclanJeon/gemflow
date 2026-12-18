@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 — 2026-12-18
+- **flow.google.com 재도입 (gflow 없이).** `providers/flow_web/`이 Flow를 브라우저로 직접 조작한다: 프로젝트 재사용 → `/image`·`/video`·`/animate` 직접 생성 명령 → 설정(비율·모델·길이·해상도·개수·생각 수준) → 프롬프트 입력 → 결과 타일 다운로드. 정찰 기록: `docs/flow-web-recon.md`.
+- 기본 라우팅: image/video `flow → gemini_web(에이전트) → (승인 후) API`. Flow가 막히거나(비정상 활동·UI 변경·로그인) 실패하면 에이전트로 넘어간다. 영상 시간 초과(생성이 계속될 수 있음)는 이중 과금을 막기 위해 다음 경로로 재제출하지 않는다.
+- 참조·첨부 파일은 로컬 파일을 **복사해서 붙여넣는** 방식(`paste` 이벤트)으로 올린다. `--initial-frame`은 `/animate`의 시작 프레임으로 붙여넣는다.
+- **사람 같은 속도** (`gemflow/human.py`): 곡선 마우스 경로·호버·클릭 지점 분산, 키 입력 리듬(공백·문장 경계·생각 멈춤, 긴 프롬프트는 일부 붙여넣기), 단계 사이 로그정규 대기, 제출 간격(중앙값 ~100초·최소 45초·시간당 제출 수에 따라 늘어남)과 시간당 18건 자체 상한(`flow_max_per_hour`).
+- 새 설정: `flow_image_model`, `flow_image_resolution`, `flow_video_model`, `flow_video_resolution`, `flow_max_credits`, `flow_max_per_hour`. `--via flow`, `--thinking` 복원.
+
 ## 0.7.0 — 2026-12-18
 - **gflow / Google Flow 제거.** `gflow-cli` 의존성, `/gflow/mcp` 브리지, Flow 프로바이더, `flow_*`·`character`·`scene`·`instructions`·`credits`·`compose`·`extract`·`upscale`·`flow-tool`·`updater` 명령/도구와 systemd gflow 업데이트 타이머를 삭제했습니다. `gemflow update`는 gemflow 자체만 업데이트합니다.
 - **Gemini 웹 기본 표면을 에이전트(`gemini.google.com/agent`)로 변경.** 새 채팅의 `업로드 및 도구` 메뉴 대신, 지속되는 에이전트 스레드에 평문으로 요청하고 새로 생긴 이미지/동영상/음악 카드를 다운로드합니다. `gemini_web_surface = "chat"`으로 기존 새 채팅 방식을 쓸 수 있습니다.
