@@ -65,6 +65,7 @@ url = "https://gemini.google.com/agent"
 prompt_input = "div[contenteditable='true'][aria-label='Gemini에게 물어보기']"
 plus_button = "입력 메뉴를 열고 업로드 유형을 선택합니다"   # button aria-label (composer "+")
 upload_item = "파일 업로드"                                  # menuitem under the "+" button
+attachment = "[data-test-id=attachment-tile]"             # attached-file tile in the composer
 send_button = "메시지 보내기"                                 # composer send button (Enter fallback)
 turn = "[data-testid=vega-assistant-turn-stack]"            # one assistant answer (text + cards)
 card = "[data-testid=vega-response-card]"                   # generated-media card inside a turn

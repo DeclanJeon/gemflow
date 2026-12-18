@@ -151,12 +151,29 @@ class GeminiWebProvider:
         return False
 
     def _agent_upload(self, page, ag: dict, path: Path) -> None:
+        """Attach a local file: paste it into the composer (copy/paste), file chooser only as a fallback."""
+        tiles = page.locator(ag["attachment"])
+        n = tiles.count()
+        if browser.paste_files(page, ag["prompt_input"], [path]) and self._wait_count(tiles, n + 1, 25):
+            time.sleep(browser.jitter(1500))
+            return
         page.get_by_role("button", name=ag["plus_button"]).first.click()
         time.sleep(browser.jitter(700))
         with page.expect_file_chooser(timeout=15_000) as fc:
             page.get_by_role("menuitem", name=ag["upload_item"]).first.click()
         fc.value.set_files(str(path))
-        time.sleep(browser.jitter(3000))
+        if not self._wait_count(tiles, n + 1, 25):
+            raise RuntimeError(f"파일 첨부 실패: {path.name}")
+        time.sleep(browser.jitter(1500))
+
+    @staticmethod
+    def _wait_count(locator, want: int, timeout_s: float) -> bool:
+        end = time.monotonic() + timeout_s
+        while time.monotonic() < end:
+            if locator.count() >= want:
+                return True
+            time.sleep(0.5)
+        return False
 
     def _agent_await(self, page, req: GenRequest, ag: dict, before: "_AgentCounts", out_dir: Path,
                      timeout_s: int) -> Outcome:
@@ -333,6 +350,10 @@ class GeminiWebProvider:
             time.sleep(browser.jitter(700))
 
     def _upload(self, page, ui: dict, path: Path) -> None:
+        """Attach a local file by pasting it into the prompt box; file chooser only as a fallback."""
+        if browser.paste_files(page, ui["prompt_input"], [path]):
+            time.sleep(browser.jitter(3000))
+            return
         page.get_by_role("button", name=ui["tools_button"]).first.click()
         time.sleep(browser.jitter(700))
         with page.expect_file_chooser(timeout=15_000) as fc:

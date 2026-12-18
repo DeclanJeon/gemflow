@@ -126,3 +126,39 @@ def launch(pw, account: str, headless: bool = False):
     )
     ctx.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined})")
     return ctx
+
+
+_PASTE_JS = """
+async ({sel, files}) => {
+  const el = document.querySelector(sel) || document.activeElement;
+  if (!el) return {ok: false, why: 'no target'};
+  el.focus();
+  const dt = new DataTransfer();
+  for (const f of files) {
+    const bin = Uint8Array.from(atob(f.b64), c => c.charCodeAt(0));
+    dt.items.add(new File([bin], f.name, {type: f.type, lastModified: Date.now()}));
+  }
+  const ev = new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true});
+  const notCancelled = el.dispatchEvent(ev);
+  return {ok: true, handled: !notCancelled, n: dt.files.length};
+}
+"""
+
+
+def paste_files(page, target_selector: str, paths) -> bool:
+    """Copy local files into the page the way a user would (select file, Ctrl+C, Ctrl+V in the composer).
+
+    The files are wrapped in a ``DataTransfer`` and delivered as a ``paste`` event on the composer, so no OS file
+    chooser or OS clipboard is involved (works headless and on Wayland). Returns False when the page did not
+    take the paste (caller falls back to the file chooser).
+    """
+    import base64
+    import mimetypes
+
+    files = []
+    for p in paths:
+        p = Path(p)
+        mime = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+        files.append({"name": p.name, "type": mime, "b64": base64.b64encode(p.read_bytes()).decode()})
+    res = page.evaluate(_PASTE_JS, {"sel": target_selector, "files": files})
+    return bool(res.get("ok") and res.get("handled"))

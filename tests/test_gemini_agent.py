@@ -13,7 +13,7 @@ def test_agent_is_the_default_surface():
 def test_agent_selectors_are_configured_for_every_kind():
     ag, pr = config()["agent"], config()["agent_prompt"]
     assert ag["url"].endswith("/agent")
-    for key in ("prompt_input", "plus_button", "send_button", "turn", "card", "image", "image_more", "video_download",
+    for key in ("prompt_input", "plus_button", "send_button", "attachment", "turn", "card", "image", "image_more", "video_download",
                 "music_download", "music_menu_item"):
         assert ag[key]
     assert set(pr) == {"music", "image", "video"}
@@ -47,3 +47,26 @@ def test_pick_sentence_skips_ui_noise_and_tags():
 
     assert _pick_sentence("수정\nreply\n<USER_REQUEST>\n사과 이미지를 그렸어요.\n0:00 / 0:10") == "사과 이미지를 그렸어요."
     assert _pick_sentence("reply\nmore_horiz") == ""
+
+
+def test_paste_files_builds_a_datatransfer_paste_event(tmp_path):
+    from gemflow.providers.gemini_web import browser
+
+    f = tmp_path / "ref.png"
+    f.write_bytes(b"\x89PNG")
+    seen = {}
+
+    class Page:
+        def evaluate(self, js, arg):
+            seen.update(arg)
+            return {"ok": True, "handled": True, "n": len(arg["files"])}
+
+    assert browser.paste_files(Page(), "div.editor", [f]) is True
+    assert seen["sel"] == "div.editor" and seen["files"][0]["name"] == "ref.png"
+    assert seen["files"][0]["type"] == "image/png" and seen["files"][0]["b64"]
+
+    class Refusing:
+        def evaluate(self, js, arg):
+            return {"ok": True, "handled": False}
+
+    assert browser.paste_files(Refusing(), "div.editor", [f]) is False
