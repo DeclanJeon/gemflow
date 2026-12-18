@@ -1,4 +1,3 @@
-from pathlib import Path
 
 from gemflow import paths
 from gemflow.config import Settings
@@ -30,10 +29,10 @@ def test_paths_respect_gemflow_home(gemflow_home):
 
 def test_settings_defaults():
     s = Settings.load()
-    assert s.order["music"] == ["flow_music", "gemini_web"]  # Flow Music first, Gemini app final fallback
-    assert s.order["image"] == ["gemini_web", "flow"]  # Gemini web first, Flow image fallback
-    assert s.order["video"] == ["flow"]  # video stays Flow-only
-    assert s.flow_image_model == "nano3"  # Nano Banana 3 by default
+    assert s.order["music"] == ["gemini_web", "flow_music"]  # Gemini agent first, Flow Music fallback
+    assert s.order["image"] == ["gemini_web"]
+    assert s.order["video"] == ["gemini_web"]
+    assert s.gemini_web_surface == "agent"
     assert s.models["image"] == "gemini-nano-banana-3"
     assert s.accounts == []  # no accounts are baked in: users register their own
     assert s.approval_ttl_s == 900
@@ -48,7 +47,7 @@ def test_settings_override(gemflow_home):
     s = Settings.load()
     assert s.accounts == ["bob"]
     assert s.order["image"] == ["gemini_web"]
-    assert s.order["music"] == ["flow_music", "gemini_web"]  # Flow Music first, Gemini app final fallback
+    assert s.order["music"] == ["gemini_web", "flow_music"]
 
 
 def test_route_key():

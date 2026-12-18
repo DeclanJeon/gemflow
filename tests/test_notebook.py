@@ -1,7 +1,6 @@
 """WO-07: NotebookLM pipeline (intent parsing, nlm argv, resumable advance with a fake nlm)."""
 
 import json
-import re
 from pathlib import Path
 
 import pytest

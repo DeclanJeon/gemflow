@@ -1,8 +1,10 @@
 """Gemini web (gemini.google.com) generation through a headed system-Chrome session.
 
-Flow per request: new chat -> pick tool (음악/이미지/동영상 만들기) -> optional uploads ->
-type prompt -> submit -> wait for the new model-response to carry a download button or a
-state message -> download the original file(s) -> keep the response text (lyrics etc.).
+Default surface = the Gemini Agent (``/agent``, ``settings.gemini_web_surface == "agent"``): one persistent thread,
+optional uploads via "+", the request is written in plain language, and the new media card is downloaded.
+Legacy surface = ``"chat"``: new chat -> pick tool (음악/이미지/동영상 만들기) -> optional uploads -> type prompt ->
+submit -> wait for the new model-response to carry a download button or a state message -> download the original
+file(s) -> keep the response text (lyrics etc.).
 """
 
 from __future__ import annotations
@@ -46,14 +48,15 @@ class GeminiWebProvider:
 
     def unsupported_reason(self, req: GenRequest) -> str | None:
         if req.kind == "image":
-            flow_only = [n for n, on in (("--transparent", req.transparent), ("--project", req.project),
-                                         ("--character", req.characters), ("--thinking", req.thinking),
-                                         ("--pro", req.pro), ("--model", req.model)) if on]
-            if flow_only:
-                return f"Gemini 웹 이미지는 Flow 전용 옵션을 지원하지 않음: {', '.join(flow_only)}"
-            if any(re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", r)
-                   and not Path(r).is_file() for r in req.refs):
-                return "Gemini 웹 이미지는 Flow 미디어 UUID 참조를 지원하지 않음"
+            unsupported = [n for n, on in (("--transparent", req.transparent), ("--project", req.project),
+                                           ("--character", req.characters), ("--thinking", req.thinking),
+                                           ("--pro", req.pro), ("--model", req.model)) if on]
+            if unsupported:
+                return f"Gemini 웹 이미지는 이 옵션을 지원하지 않음: {', '.join(unsupported)}"
+            if missing := [r for r in req.refs if not Path(r).is_file()]:
+                return f"Gemini 웹 이미지 참조는 로컬 파일만 가능: {missing[0]}"
+        if req.kind == "video" and req.model:
+            return "Gemini 웹은 영상 모델 직접 선택을 지원하지 않음"
         if req.kind == "music" and req.model:
             return "Gemini 웹은 음악 모델 직접 선택을 지원하지 않음"
         if req.kind == "video" and req.duration is not None and str(req.duration) not in config()["video_ui"]["durations"]:
@@ -85,6 +88,148 @@ class GeminiWebProvider:
         browser.pace(account, lo, hi)
 
     def _run(self, req: GenRequest, account: str, out_dir: Path) -> Outcome:
+        if self.settings.gemini_web_surface == "agent":
+            return self._run_agent(req, account, out_dir)
+        return self._run_chat(req, account, out_dir)
+
+    # ---- agent surface (default) ---------------------------------------------------------------------------
+    def _run_agent(self, req: GenRequest, account: str, out_dir: Path) -> Outcome:
+        from playwright.sync_api import sync_playwright
+
+        ag = config()["agent"]
+        out_dir.mkdir(parents=True, exist_ok=True)
+        with sync_playwright() as pw, browser.watchdog(account, hard_limit_s(req.kind)):
+            ctx = browser.launch(pw, account, headless=self.headless)
+            try:
+                page = ctx.pages[0] if ctx.pages else ctx.new_page()
+                page.goto(ag["url"], wait_until="domcontentloaded", timeout=60_000)
+                editor = page.locator(ag["prompt_input"]).first
+                try:
+                    editor.wait_for(state="visible", timeout=45_000)
+                except Exception:  # noqa: BLE001
+                    body = page.locator("body")
+                    txt = body.first.inner_text()[:3000] if body.count() else ""
+                    st = classify(txt, page.url, _now())
+                    return st or UiDrift("Gemini 에이전트 입력창을 찾지 못함 (/agent 접근 불가 또는 UI 변경)")
+                time.sleep(browser.jitter(2500))  # the long thread renders after the composer
+                for ref in req.refs:
+                    self._agent_upload(page, ag, Path(ref))
+                before = _AgentCounts.read(page, ag)
+                editor.click()
+                time.sleep(browser.jitter(400))
+                editor.fill(_agent_prompt(req))
+                time.sleep(browser.jitter(800))
+                if not self._agent_submit(page, ag, editor):
+                    return UiDrift("에이전트 입력창에서 메시지가 전송되지 않음 (전송 버튼/Enter 모두 실패)")
+                browser.mark_submit(account)
+                return self._agent_await(page, req, ag, before, out_dir, config()["timeouts_s"][req.kind])
+            finally:
+                ctx.close()
+
+    @staticmethod
+    def _agent_submit(page, ag: dict, editor) -> bool:
+        """Send the typed message: Enter first, then the send button. The agent keeps unsent text as a draft, so a
+        silent non-send would leave the thread waiting forever; success = the composer got emptied."""
+        def sent(wait_s: float) -> bool:
+            end = time.monotonic() + wait_s
+            while time.monotonic() < end:
+                try:
+                    if not editor.inner_text().strip():
+                        return True
+                except Exception:  # noqa: BLE001 - composer re-rendered after the send
+                    return True
+                time.sleep(0.5)
+            return False
+
+        page.keyboard.press("Enter")
+        if sent(6):
+            return True
+        send = page.get_by_role("button", name=ag["send_button"]).first
+        if send.count() and send.is_enabled():
+            send.click()
+            return sent(8)
+        return False
+
+    def _agent_upload(self, page, ag: dict, path: Path) -> None:
+        page.get_by_role("button", name=ag["plus_button"]).first.click()
+        time.sleep(browser.jitter(700))
+        with page.expect_file_chooser(timeout=15_000) as fc:
+            page.get_by_role("menuitem", name=ag["upload_item"]).first.click()
+        fc.value.set_files(str(path))
+        time.sleep(browser.jitter(3000))
+
+    def _agent_await(self, page, req: GenRequest, ag: dict, before: "_AgentCounts", out_dir: Path,
+                     timeout_s: int) -> Outcome:
+        deadline = time.monotonic() + timeout_s
+        last_text, last_change = "", time.monotonic()
+        while time.monotonic() < deadline:
+            time.sleep(4)
+            if "accounts.google.com" in page.url:
+                return AuthRequired("세션 만료")
+            now = _AgentCounts.read(page, ag)
+            if now.ready(req.kind, before):
+                time.sleep(browser.jitter(2500))  # let a multi-image answer finish rendering
+                now = _AgentCounts.read(page, ag)
+                files = self._agent_download(page, req, ag, before, now, out_dir)
+                if not files:
+                    return UiDrift("에이전트 결과 카드는 있으나 파일을 받지 못함")
+                return Success(files=files, text=_agent_text(page, ag, before),
+                               meta={"model": f"gemini-agent:{req.kind}"})
+            text = _agent_new_text(page, ag, before)
+            if text != last_text:
+                last_text, last_change = text, time.monotonic()
+                if st := classify(text, page.url, _now()):
+                    if not isinstance(st, Transient):  # transient phrases may precede a retry inside the agent
+                        return st
+            elif time.monotonic() - last_change > ag["settle_s"] and text.strip():
+                st = classify(text, page.url, _now()) or self._overlay_state(page)
+                return st or UiDrift(f"에이전트가 결과 없이 응답을 끝냄: {_trim(text)}")
+            elif (st := self._overlay_state(page)):
+                return st
+        return timeout_outcome(timeout_s)
+
+    def _agent_download(self, page, req: GenRequest, ag: dict, before: "_AgentCounts", now: "_AgentCounts",
+                        out_dir: Path) -> list[Path]:
+        files: list[Path] = []
+        if req.kind == "image":
+            images = page.locator(ag["image"])
+            for i in range(before.images, images.count()):
+                box = images.nth(i)
+                box.scroll_into_view_if_needed()
+                box.hover()
+                time.sleep(browser.jitter(700))
+                more = box.locator("xpath=..").locator(ag["image_more"]).first
+                with page.expect_download(timeout=180_000) as di:
+                    more.click()
+                    page.get_by_role("menuitem", name=ag["image_download_item"]).first.click()
+                files.append(self._save(di.value, req.kind, out_dir, len(files)))
+                time.sleep(browser.jitter(1200))
+            return files
+        label = ag["video_download"] if req.kind == "video" else ag["music_download"]
+        card = page.locator(ag["card"]).filter(has=page.get_by_role("button", name=label)).last
+        card.scroll_into_view_if_needed()
+        box = card.bounding_box()
+        if box:  # the player overlay swallows a plain hover; moving over the card makes the buttons clickable
+            page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            time.sleep(browser.jitter(700))
+        with page.expect_download(timeout=180_000) as di:
+            card.get_by_role("button", name=label).first.click()
+            if req.kind == "music":
+                time.sleep(browser.jitter(1200))
+                page.get_by_role("menuitem", name=ag["music_menu_item"]).first.click()
+        files.append(self._save(di.value, req.kind, out_dir, 0))
+        return files
+
+    @staticmethod
+    def _save(download, kind: str, out_dir: Path, i: int) -> Path:
+        if bad := check_download(kind, download.suggested_filename):
+            raise RuntimeError(bad)
+        dest = out_dir / f"gemini_{i}_{download.suggested_filename}"
+        download.save_as(dest)
+        return dest
+
+    # ---- chat surface (legacy) -----------------------------------------------------------------------------
+    def _run_chat(self, req: GenRequest, account: str, out_dir: Path) -> Outcome:
         from playwright.sync_api import sync_playwright
 
         ui = config()["ui"]
@@ -304,3 +449,70 @@ def _done(resp) -> bool:
 def _generating(text: str) -> bool:
     low = text.lower()
     return any(k in low for k in ("생성 중", "만드는 중", "generating", "creating"))
+
+
+class _AgentCounts:
+    """How many turns / media cards the agent thread had at a moment (the thread only ever grows)."""
+
+    def __init__(self, turns: int, cards: int, images: int, videos: int, tracks: int) -> None:
+        self.turns, self.cards, self.images, self.videos, self.tracks = turns, cards, images, videos, tracks
+
+    @classmethod
+    def read(cls, page, ag: dict) -> "_AgentCounts":
+        card = page.locator(ag["card"])
+        return cls(page.locator(ag["turn"]).count(), card.count(), page.locator(ag["image"]).count(),
+                   page.get_by_role("button", name=ag["video_download"]).count(),
+                   page.get_by_role("button", name=ag["music_download"]).count())
+
+    def ready(self, kind: str, before: "_AgentCounts") -> bool:
+        if kind == "image":
+            return self.images > before.images
+        if kind == "video":
+            return self.videos > before.videos
+        return self.tracks > before.tracks
+
+
+def _agent_prompt(req: GenRequest) -> str:
+    extra = []
+    if req.kind == "image" and req.aspect:
+        extra.append(f"화면 비율 {req.aspect}")
+    if req.kind == "image" and req.count > 1:
+        extra.append(f"{req.count}장")
+    if req.kind == "video":
+        if req.duration:
+            extra.append(f"{req.duration}초 길이")
+        if req.aspect:
+            extra.append(f"화면 비율 {req.aspect}")
+    if req.kind == "music" and req.clip:
+        extra.append("30초 길이의 짧은 클립")
+    if req.refs:
+        extra.append("첨부한 파일을 참조")
+    head = config()["agent_prompt"][req.kind]
+    return f"{head}\n\n{req.prompt}" + (f"\n\n({', '.join(extra)})" if extra else "")
+
+
+def _agent_new_text(page, ag: dict, before: "_AgentCounts") -> str:
+    """Text of the assistant turns added since submit. The agent also echoes internal sub-agent chatter here."""
+    turns = page.locator(ag["turn"])
+    n = turns.count()
+    return "\n".join(turns.nth(i).inner_text() for i in range(before.turns, n))
+
+
+def _agent_text(page, ag: dict, before: "_AgentCounts") -> str:
+    """The agent's own sentence about the result (first real sentence; icon names, buttons and tags skipped)."""
+    return _pick_sentence(_agent_new_text(page, ag, before))
+
+
+_UI_NOISE = {"reply", "more_horiz", "download", "volume_up", "play_arrow", "pause", "arrow_downward", "수정", "plus", "mic"}
+
+
+def _pick_sentence(text: str) -> str:
+    for line in text.splitlines():
+        t = line.strip()
+        if len(t) >= 8 and t not in _UI_NOISE and not t.startswith("<") and not re.fullmatch(r"[\d:/ ]+", t):
+            return t
+    return ""
+
+
+def _trim(text: str) -> str:
+    return text.strip().replace("\n", " ")[:200]

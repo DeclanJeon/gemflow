@@ -55,3 +55,29 @@ duration_chip = "^시간"                    # regex on button aria-label ("시�
 aspect_chip = "^가로세로 비율"
 durations = { "10" = "10초", "15" = "15초" }          # only these exist in the UI
 aspects = { "16:9" = "가로 모드(16:9)", "9:16" = "세로 모드(9:16)" }
+
+# ---- Agent surface (gemini.google.com/agent, recon 2026-12-18, ko-KR UI, Ultra plan) -------------------------------
+# The agent page is ONE persistent thread (not a new chat). It has no tools menu or mode picker: the "+" menu only
+# uploads files, and image/video/music are produced by asking in plain language. Every new answer is appended, so
+# results are found by comparing element counts before and after submitting.
+[agent]
+url = "https://gemini.google.com/agent"
+prompt_input = "div[contenteditable='true'][aria-label='Gemini에게 물어보기']"
+plus_button = "입력 메뉴를 열고 업로드 유형을 선택합니다"   # button aria-label (composer "+")
+upload_item = "파일 업로드"                                  # menuitem under the "+" button
+send_button = "메시지 보내기"                                 # composer send button (Enter fallback)
+turn = "[data-testid=vega-assistant-turn-stack]"            # one assistant answer (text + cards)
+card = "[data-testid=vega-response-card]"                   # generated-media card inside a turn
+image = "[data-testid=image-media-container]"               # generated image (inside a card)
+image_more = "[data-test-id=image-overflow-menu-button]"    # "옵션 더보기" on the image (visible on hover)
+image_download_item = "다운로드"                             # menuitem of that menu
+video_download = "동영상 다운로드"                            # button aria-label inside the video card
+music_download = "음악 다운로드"                              # button aria-label inside the music card
+music_menu_item = "오디오만"                                  # menu shown after the music download button
+# Seconds without any change in the new answer before a result-less answer is judged (agent may be thinking).
+settle_s = 75
+# Plain-language request prefix per kind (the agent picks the generator from the wording).
+[agent_prompt]
+music = "다음 요청대로 음악을 만들어줘. 결과 음악만 보여주고 설명은 짧게."
+image = "다음 요청대로 이미지를 생성해줘. 결과 이미지만 보여주고 설명은 짧게."
+video = "다음 요청대로 동영상을 생성해줘. 결과 동영상만 보여주고 설명은 짧게."

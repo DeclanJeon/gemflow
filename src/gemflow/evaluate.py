@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from gemflow.alpha import report as alpha_report
-from gemflow.artifacts import copy_sidecar, load_sidecar, sidecar_path
+from gemflow.artifacts import copy_sidecar, load_sidecar
 from gemflow.domain import KINDS, GenRequest
 from gemflow.judge import JudgeConfig
 

@@ -7,11 +7,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from tests.support import S
-from gemflow.config import Settings
 from gemflow.domain import GenRequest, QuotaExhausted, Success, Transient, UiDrift
 from gemflow.providers.gemini_web.state import classify
-from gemflow.router import Router
-from gemflow.service import Service
 from gemflow.store import Store
 from tests.fakes import FakeProvider
 from tests.test_service import SlowProvider, make
@@ -172,33 +169,3 @@ def test_i5_stale_running_not_counted_active(tmp_path):
     store.clock = lambda: datetime.now(UTC) + timedelta(hours=3)
     assert store.active_count() == 0
     assert store.get_job(jid)["status"] == "failed"
-
-
-# I6 ---------------------------------------------------------------------------
-def test_i6_failed_rollback_is_reported(tmp_path):
-    from tests.test_updater import FakeGflow, mk
-
-    class Flaky(FakeGflow):
-        def __call__(self, argv, env, timeout):
-            if argv[0] == "uv" and argv[3].endswith("0.111.0"):
-                return 1, "", "network"
-            return super().__call__(argv, env, timeout)
-
-    g = Flaky(broken={"0.112.0"})
-    u, store, notes = mk(tmp_path, gflow=g)
-    r = u.run()
-    assert r["result"] == "rollback-failed"
-    assert any("되돌리기 실패" in n for n in notes)
-
-
-def test_i6_missing_gflow_reported(tmp_path):
-    from tests.test_updater import FakeGflow, mk
-
-    class Gone(FakeGflow):
-        def __call__(self, argv, env, timeout):
-            if argv[1:] == ["--version"]:
-                return 127, "", "not found"
-            return super().__call__(argv, env, timeout)
-
-    u, store, notes = mk(tmp_path, gflow=Gone())
-    assert u.run()["result"] == "gflow-missing" and notes

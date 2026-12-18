@@ -66,7 +66,6 @@ def test_sidecar_has_flow_credits(tmp_path):
 
 
 def test_usage_backfilled_from_existing_jobs(tmp_path):
-    import sqlite3
 
     from gemflow.store import Store
 

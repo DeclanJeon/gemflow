@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -25,24 +24,6 @@ def _studio():
     from gemflow.notebook import Studio
 
     return Studio(Settings.load())
-
-
-def _flow_ops():
-    from gemflow.config import Settings
-    from gemflow.flow_ops import FlowOps
-
-    return FlowOps(Settings.load())
-
-
-def _emit_flow_op(res: dict, as_json: bool) -> None:
-    if as_json:
-        click.echo(json.dumps(res, ensure_ascii=False, indent=2))
-    elif res.get("status") == "succeeded":
-        click.echo(json.dumps(res.get("data", res), ensure_ascii=False, indent=2))
-    else:
-        click.echo("실패: " + str(res.get("detail") or res), err=True)
-    if res.get("status") != "succeeded":
-        raise SystemExit(1)
 
 
 def _tty_approver(info: dict) -> bool:
@@ -87,15 +68,15 @@ _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4
 
 
 def _check_refs(refs) -> None:
-    """A ref is an existing local file or the media UUID of an image already in Flow."""
+    """A ref is an existing local file."""
     for r in refs:
-        if not (Path(r).is_file() or _UUID.match(r)):
-            raise click.UsageError(f"참조를 찾을 수 없음 (파일 경로 또는 Flow 미디어 UUID): {r}")
+        if not Path(r).is_file():
+            raise click.UsageError(f"참조 파일을 찾을 수 없음: {r}")
 
 
 _common = [
-    click.option("--via", type=click.Choice(["flow", "flow_music", "gemini_web", "api"]), default=None,
-                 help="경로 고정: flow(이미지·영상) | flow_music(음악) | gemini_web | api (api여도 승인은 받음)"),
+    click.option("--via", type=click.Choice(["flow_music", "gemini_web", "api"]), default=None,
+                 help="경로 고정: gemini_web(에이전트, 기본) | flow_music(음악) | api (api여도 승인은 받음)"),
     click.option("--account", default=None, help="이 계정만 사용 (gemflow accounts list 참고)"),
     click.option("--json", "as_json", is_flag=True, help="JSON 출력, 승인 질문 없음"),
 ]
@@ -110,7 +91,7 @@ def common(f):
 @click.group()
 @click.version_option(package_name="gemflow")
 def main() -> None:
-    """Flow Music·Google Flow·Gemini 구독으로 음악·이미지·영상을 만들고, 이미지·영상만 소진 시 승인 후 API로 대체."""
+    """gemini.google.com 에이전트(구독)로 음악·이미지·영상을 만들고, 이미지·영상만 소진 시 승인 후 API로 대체."""
 
 
 @main.command()
@@ -121,10 +102,8 @@ def main() -> None:
 @common
 def music(prompt, clip, refs, model, via, account, as_json):
     """음악 생성."""
-    if via == "flow":
-        raise click.UsageError("Google Flow는 음악을 만들지 않음 — 음악은 flow_music 사용")
     if via == "api":
-        raise click.UsageError("음악 API fallback은 없음 — flow_music 또는 gemini_web을 사용")
+        raise click.UsageError("음악 API fallback은 없음 — gemini_web 또는 flow_music을 사용")
     _run(GenRequest(kind="music", prompt=prompt, clip=clip, refs=tuple(refs), model=model),
          via, account, as_json)
 
@@ -217,121 +196,18 @@ def music_video(target, instruction, account, execute, out_dir, as_json):
 
 @main.command()
 @click.argument("prompt")
-@click.option("--ref", "refs", multiple=True,
-              help="참조 이미지: 로컬 파일 경로 또는 이미 올라간 Flow 미디어 ID(UUID). Nano Banana 3은 최대 14장")
+@click.option("--ref", "refs", multiple=True, help="참조 이미지 로컬 파일 경로 (반복 가능)")
 @click.option("--aspect", default=None)
 @click.option("-n", "--count", default=1, type=click.IntRange(1, 4))
-@click.option("--pro", is_flag=True, help="Nano Banana Pro (사용하면 Flow로 라우팅)")
-@click.option("--model", default=None, help="모델 직접 지정 (Flow: nano3/nano-pro/nano2 …; 사용하면 Flow로 라우팅, 기본은 Nano Banana 3)")
-@click.option("--thinking", type=click.Choice(["low", "medium", "high"]), default=None,
-              help="Nano Banana 생각 수준 (Flow 설정창 값; 사용하면 Flow로 라우팅)")
-@click.option("--transparent", is_flag=True, help="투명 배경 PNG(RGBA)로 생성하고 알파를 검사")
-@click.option("--project", default=None, help="이 Flow 프로젝트 안에서 생성 (시리즈 일관성)")
-@click.option("--character", "characters", multiple=True, help="저장된 Flow 캐릭터 엔티티 ID (--project 필요, 반복 가능)")
+@click.option("--pro", is_flag=True, help="Nano Banana Pro (API 경로 전용)")
+@click.option("--model", default=None, help="모델 직접 지정 (API 경로 전용)")
 @common
-def image(prompt, refs, aspect, count, pro, model, thinking, transparent, project, characters, via, account, as_json):
-    """이미지 생성 (Gemini 웹 우선, Flow Nano Banana 폴백). @이름으로 저장된 Flow 캐릭터를 부를 수 있음."""
+def image(prompt, refs, aspect, count, pro, model, via, account, as_json):
+    """이미지 생성 (gemini.google.com 에이전트)."""
     _check_refs(refs)
     _run(GenRequest(kind="image", prompt=prompt, refs=tuple(refs), aspect=aspect, count=count, pro=pro,
-                    model=model, thinking=thinking, project=project, characters=tuple(characters),
-                    transparent=transparent),
+                    model=model),
          via, account, as_json)
-
-
-@main.command()
-@click.argument("image")
-@click.option("--layers", type=click.IntRange(2, 8), default=None, help="레이어 수(배경 포함). 생략하면 Flow가 정함")
-@click.option("--prompt", default=None, help='나눌 방식 지시. 예: "하늘, 산, 집, 사람으로 나눠줘"')
-@click.option("--account", default=None)
-@click.option("--out", "out_dir", type=click.Path(file_okay=False), default=None, help="저장 폴더 (기본: 출력폴더/extract/날짜)")
-@click.option("--json", "as_json", is_flag=True)
-def extract(image, layers, prompt, account, out_dir, as_json):
-    """이미지 레이어 분리 (Flow 도구 'Image Extract', Nano Banana 3): 배경판 + 투명 레이어 PNG.
-
-    IMAGE는 로컬 이미지 파일 또는 Flow 미디어 UUID. 결과 폴더에 00_background.png, 01_layer.png…, preview.png,
-    layers.json이 생긴다. Flow 화면이 잠깐 열린다(gflow 프로필의 Chrome).
-    """
-    try:
-        res = _service().extract(image, prompt=prompt, layers=layers, account=account, out_dir=out_dir)
-    except ValueError as e:
-        raise click.UsageError(str(e)) from None
-    if as_json:
-        click.echo(json.dumps(res, ensure_ascii=False, indent=2))
-    elif res["status"] == "succeeded":
-        click.echo(f"레이어 {len(res['files'])}장 → {res.get('folder', Path(res['files'][0]).parent)}")
-        for f in res["files"]:
-            click.echo(f"  {f}")
-        click.echo(f"  미리보기: {res['preview']}")
-    else:
-        click.echo("실패: " + res["detail"], err=True)
-    if res["status"] != "succeeded":
-        raise SystemExit(1)
-
-
-@main.command()
-@click.argument("media_id")
-@click.option("--scale", type=click.Choice(["2k", "4k"]), default="2k", help="4k는 Flow Ultra 요금제만")
-@click.option("--account", default=None)
-@click.option("--project", default=None, help="gflow가 기록하지 않은 이미지(웹 UI에서 만든 것)일 때만")
-@click.option("--json", "as_json", is_flag=True)
-def upscale(media_id, scale, account, project, as_json):
-    """Flow가 만든 이미지를 2K/4K로 업스케일 (media_id는 결과 파일 옆 .json의 meta.media_ids)."""
-    try:
-        res = _service().upscale(media_id, scale, account, project)
-    except ValueError as e:
-        raise click.UsageError(str(e)) from None
-    if as_json:
-        click.echo(json.dumps(res, ensure_ascii=False, indent=2))
-    else:
-        click.echo(("완료: " + ", ".join(res["files"])) if res["status"] == "succeeded" else "실패: " + res["detail"])
-    if res["status"] != "succeeded":
-        raise SystemExit(1)
-
-
-@main.command("image-svg")
-@click.argument("prompt")
-@click.option("--image", default=None, help="기준 이미지 경로 또는 Flow 미디어 UUID")
-@click.option("--ref", "refs", multiple=True, help="추가 참조 이미지 경로 또는 Flow 미디어 UUID (반복 가능)")
-@click.option("--aspect", type=click.Choice(["1:1", "9:16", "16:9", "3:4", "4:3"]), default=None)
-@click.option("--embed/--no-embed", default=False, help="래스터 레이어를 SVG 안에 base64로 내장")
-@click.option("--project", default=None)
-@click.option("--out-dir", type=click.Path(file_okay=False), default=None)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def image_svg(prompt, image, refs, aspect, embed, project, out_dir, account, as_json):
-    """Flow 레이어드 SVG 생성 (벡터 텍스트/그룹 + RGBA 레이어, Veo 크레딧 0)."""
-    _emit_flow_op(
-        _flow_ops().image_svg(
-            prompt, image=image, refs=refs, aspect=aspect, embed=embed,
-            project=project, account=account, out_dir=out_dir,
-        ),
-        as_json,
-    )
-
-
-@main.command("image-layers")
-@click.argument("source")
-@click.option("--prompt", default=None, help="분리할 레이어 설명 (생략 시 자동 분리)")
-@click.option("--project", default=None)
-@click.option("--out-dir", type=click.Path(file_okay=False), default=None)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def image_layers(source, prompt, project, out_dir, account, as_json):
-    """Flow 이미지 레이어 분리 (gflow image layers, Nano Banana 3, Veo 크레딧 0)."""
-    _emit_flow_op(
-        _flow_ops().image_layers(source, prompt=prompt, project=project, account=account, out_dir=out_dir),
-        as_json,
-    )
-
-
-@main.command("image-upload")
-@click.argument("path", type=click.Path(exists=True, dir_okay=False))
-@click.option("--project", default=None)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def image_upload(path, project, account, as_json):
-    """로컬 이미지를 Flow 프로젝트에 업로드하고 media_id를 반환."""
-    _emit_flow_op(_flow_ops().image_upload(path, project=project, account=account), as_json)
 
 
 @main.command()
@@ -341,7 +217,7 @@ def image_upload(path, project, account, as_json):
               help="참조 이미지 (r2v, 모델별 최대 3~7장; --initial-frame과 동시 사용 불가)")
 @click.option("--aspect", type=click.Choice(["9:16", "16:9"]), default=None)
 @click.option("--duration", type=click.IntRange(3, 15), default=None)
-@click.option("--model", default=None, help="모델 직접 지정 (Flow: veo-lite, veo-fast, omni-1.2-flash …)")
+@click.option("--model", default=None, help="모델 직접 지정 (API 경로 전용)")
 @common
 def video(prompt, frame, refs, aspect, duration, model, via, account, as_json):
     """영상 생성."""
@@ -356,315 +232,6 @@ def video(prompt, frame, refs, aspect, duration, model, via, account, as_json):
     else:
         req = GenRequest(kind="video", prompt=prompt, refs=(), aspect=aspect, duration=duration, model=model)
     _run(req, via, account, as_json)
-
-
-@main.command("video-edit")
-@click.argument("source")
-@click.argument("prompt")
-@click.option("--ref", "refs", multiple=True, type=click.Path(exists=True, dir_okay=False))
-@click.option("--model", type=click.Choice(["omni-1.2", "omni-1.2-flash", "omni-flash"]), default="omni-1.2")
-@click.option("--aspect", type=click.Choice(["9:16", "16:9"]), default=None)
-@click.option("--resolution", type=click.Choice(["360p", "720p"]), default=None)
-@click.option("-n", "--count", type=click.IntRange(1, 4), default=1)
-@click.option("--max-credits", type=click.IntRange(0, None), default=None)
-@click.option("--project", default=None)
-@click.option("--out-dir", type=click.Path(file_okay=False), default=None)
-@click.option("--out-file", type=click.Path(dir_okay=False), default=None)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def video_edit(source, prompt, refs, model, aspect, resolution, count, max_credits, project, out_dir, out_file,
-               account, as_json):
-    """Flow 영상 편집 (V2V, 로컬 mp4 또는 Flow 클립 UUID + 프롬프트 + 참조 이미지)."""
-    _emit_flow_op(
-        _flow_ops().video_edit(
-            source, prompt, refs=refs, model=model, aspect=aspect, resolution=resolution, count=count,
-            max_credits=max_credits, project=project, account=account, out_dir=out_dir, out_file=out_file,
-        ),
-        as_json,
-    )
-
-
-@main.command("video-extend")
-@click.argument("source")
-@click.argument("prompt")
-@click.option("--duration", type=click.IntRange(3, 10), default=None)
-@click.option("--aspect", type=click.Choice(["9:16", "16:9"]), default=None)
-@click.option("--ref", "refs", multiple=True, type=click.Path(exists=True, dir_okay=False))
-@click.option("--max-credits", type=click.IntRange(0, None), default=None)
-@click.option("--project", default=None)
-@click.option("--out-file", type=click.Path(dir_okay=False), default=None)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def video_extend(source, prompt, duration, aspect, refs, max_credits, project, out_file, account, as_json):
-    """Flow 클립 이어서 연장 (로컬 mp4 또는 Flow 미디어 UUID)."""
-    _emit_flow_op(
-        _flow_ops().video_extend(
-            source, prompt, duration=duration, aspect=aspect, refs=refs, max_credits=max_credits,
-            project=project, out_file=out_file, account=account,
-        ),
-        as_json,
-    )
-
-
-@main.command("video-upscale")
-@click.argument("media_id")
-@click.option("--scale", type=click.Choice(["4k", "1080p", "720p", "270p"]), default=None,
-              help="4k(Ultra 크레딧 소모) | 1080p | 720p | 270p(GIF)")
-@click.option("--project", default=None)
-@click.option("--out-dir", type=click.Path(file_okay=False), default=None)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def video_upscale(media_id, scale, project, out_dir, account, as_json):
-    """Flow 영상 업스케일 (4K/1080p/720p) 또는 270p GIF 내보내기."""
-    _emit_flow_op(
-        _flow_ops().video_upscale(media_id, scale=scale, project=project, account=account, out_dir=out_dir),
-        as_json,
-    )
-
-
-@main.group()
-def character():
-    """Flow 캐릭터(@Character) 엔티티 관리."""
-
-
-@character.command("create")
-@click.option("--project", required=True)
-@click.option("--name", required=True)
-@click.option("--face-prompt", default=None)
-@click.option("--image", type=click.Path(exists=True, dir_okay=False), default=None)
-@click.option("--body-image", type=click.Path(exists=True, dir_okay=False), default=None)
-@click.option("--body-prompt", default=None)
-@click.option("--voice", default=None)
-@click.option("--personality", default=None)
-@click.option("--model", type=click.Choice(["nano2", "nanopro"]), default="nano2")
-@click.option("--format-prompt", is_flag=True)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def character_create(project, name, face_prompt, image, body_image, body_prompt, voice, personality,
-                     model, format_prompt, account, as_json):
-    """Flow 프로젝트에 캐릭터 생성."""
-    _emit_flow_op(
-        _flow_ops().character_create(
-            project, name, face_prompt=face_prompt, image=image, body_image=body_image, body_prompt=body_prompt,
-            voice=voice, personality=personality, model=model, format_prompt=format_prompt, account=account,
-        ),
-        as_json,
-    )
-
-
-@character.command("list")
-@click.option("--project", required=True)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def character_list(project, account, as_json):
-    """프로젝트의 캐릭터 목록 조회."""
-    _emit_flow_op(_flow_ops().character_list(project, account=account), as_json)
-
-
-@character.command("show")
-@click.option("--project", required=True)
-@click.option("--id", "char_id", default=None)
-@click.option("--name", default=None)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def character_show(project, char_id, name, account, as_json):
-    """캐릭터 상세 조회."""
-    _emit_flow_op(_flow_ops().character_show(project, char_id=char_id, name=name, account=account), as_json)
-
-
-@character.command("rm")
-@click.option("--project", required=True)
-@click.option("--id", "char_id", default=None)
-@click.option("--name", default=None)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def character_rm(project, char_id, name, account, as_json):
-    """캐릭터 삭제(휴지통 이동)."""
-    _emit_flow_op(_flow_ops().character_rm(project, char_id=char_id, name=name, account=account), as_json)
-
-
-@character.command("voices")
-@click.option("--json", "as_json", is_flag=True)
-def character_voices(as_json):
-    """캐릭터 TTS 프리셋 음성 목록 조회."""
-    _emit_flow_op(_flow_ops().character_voices(), as_json)
-
-
-@main.command("voice-tts")
-@click.argument("text")
-@click.option("--out-file", required=True, type=click.Path(dir_okay=False))
-@click.option("--provider", type=click.Choice(["edge", "gemini"]), default="edge")
-@click.option("--voice", default=None)
-@click.option("--rate", default="+0%")
-@click.option("--pitch", default="+0Hz")
-@click.option("--json", "as_json", is_flag=True)
-def voice_tts(text, out_file, provider, voice, rate, pitch, as_json):
-    """텍스트를 음성 파일로 합성 (Flow 크레딧 0)."""
-    _emit_flow_op(
-        _flow_ops().voice_tts(text, out_file, provider=provider, voice=voice, rate=rate, pitch=pitch),
-        as_json,
-    )
-
-
-@main.group()
-def scene():
-    """Flow Scene 클립 조합 및 서버 측 무과금 렌더링."""
-
-
-@scene.command("create")
-@click.argument("clip_refs", nargs=-1, required=True)
-@click.option("--project", required=True)
-@click.option("--out-file", type=click.Path(dir_okay=False), default=None)
-@click.option("--force", is_flag=True)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def scene_create(clip_refs, project, out_file, force, account, as_json):
-    """클립 참조(workflowId[:start-end])로 Flow Scene 생성."""
-    _emit_flow_op(
-        _flow_ops().scene_create(project, clip_refs, out_file=out_file, force=force, account=account),
-        as_json,
-    )
-
-
-@scene.command("show")
-@click.option("--project", required=True)
-@click.option("--scene", "scene_id", required=True)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def scene_show(project, scene_id, account, as_json):
-    """Flow Scene 클립 구성 조회."""
-    _emit_flow_op(_flow_ops().scene_show(project, scene_id, account=account), as_json)
-
-
-@main.group()
-def instructions():
-    """Flow 프로젝트 Agent-Mode 지침 카드 관리 (크레딧 0)."""
-
-
-@instructions.command("list")
-@click.option("--project", required=True)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def instructions_list(project, account, as_json):
-    """프로젝트 지침 카드 목록 조회."""
-    _emit_flow_op(_flow_ops().instructions_list(project, account=account), as_json)
-
-
-@instructions.command("add")
-@click.argument("title")
-@click.option("--text", required=True)
-@click.option("--ref", "refs", multiple=True)
-@click.option("--disabled", is_flag=True)
-@click.option("--project", required=True)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def instructions_add(title, text, refs, disabled, project, account, as_json):
-    """프로젝트 지침 카드 추가."""
-    _emit_flow_op(
-        _flow_ops().instructions_add(project, title, text, refs=refs, disabled=disabled, account=account),
-        as_json,
-    )
-
-
-@instructions.command("enable")
-@click.argument("title", required=False)
-@click.option("--id", "card_id", default=None)
-@click.option("--project", required=True)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def instructions_enable(title, card_id, project, account, as_json):
-    """지침 카드 활성화."""
-    _emit_flow_op(_flow_ops().instructions_enable(project, title=title, card_id=card_id, account=account), as_json)
-
-
-@instructions.command("disable")
-@click.argument("title", required=False)
-@click.option("--id", "card_id", default=None)
-@click.option("--project", required=True)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def instructions_disable(title, card_id, project, account, as_json):
-    """지침 카드 비활성화."""
-    _emit_flow_op(_flow_ops().instructions_disable(project, title=title, card_id=card_id, account=account), as_json)
-
-
-@instructions.command("rm")
-@click.argument("title", required=False)
-@click.option("--id", "card_id", default=None)
-@click.option("--project", required=True)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def instructions_rm(title, card_id, project, account, as_json):
-    """지침 카드 삭제."""
-    _emit_flow_op(_flow_ops().instructions_rm(project, title=title, card_id=card_id, account=account), as_json)
-
-
-@instructions.command("toggle-mode")
-@click.option("--on/--off", "on", required=True)
-@click.option("--project", required=True)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def instructions_toggle_mode(on, project, account, as_json):
-    """프로젝트 Agent-Mode 지침 마스터 스위치 전환."""
-    _emit_flow_op(_flow_ops().instructions_toggle_mode(project, on=on, account=account), as_json)
-
-
-@main.command("credits")
-@click.option("--account", default=None, help="특정 계정만 조회 (생략 시 전체 프로필)")
-@click.option("--refresh", is_flag=True, help="세션 만료 시 헤드리스 갱신 후 재조회")
-@click.option("--json", "as_json", is_flag=True)
-def credits_cmd(account, refresh, as_json):
-    """Google Flow Veo 크레딧 잔액 조회 (크레딧 소모 없음)."""
-    _emit_flow_op(_flow_ops().credits(account=account, refresh=refresh), as_json)
-
-
-@main.command()
-@click.argument("clips", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False))
-@click.option("--out-file", type=click.Path(dir_okay=False), default=None, help="출력 MP4 (기본: 출력폴더/compose)")
-@click.option("--music", type=click.Path(exists=True, dir_okay=False), default=None, help="완성된 음악 파일")
-@click.option("--music-prompt", default=None, help="음악을 생성해 넣음 (Flow Music → Gemini 웹)")
-@click.option("--music-clip", is_flag=True, help="음악을 짧은 곡/클립 길이로 요청")
-@click.option("--voiceover", type=click.Path(exists=True, dir_okay=False), default=None, help="완성된 내레이션 파일")
-@click.option("--voiceover-text", type=click.Path(exists=True, dir_okay=False), default=None,
-              help="내레이션 텍스트 파일 (gflow audio narrate로 합성)")
-@click.option("--voice", default=None, help="내레이션 음성 ID")
-@click.option("--music-volume", default=0.3, type=click.FloatRange(0.0, 1.0))
-@click.option("--voiceover-volume", default=1.0, type=click.FloatRange(0.0, 1.0))
-@click.option("--clip-volume", default=1.0, type=click.FloatRange(0.0, 1.0))
-@click.option("--no-duck", is_flag=True, help="보이스오버 아래로 음악을 낮추지 않음")
-@common
-def compose(clips, out_file, music, music_prompt, music_clip, voiceover, voiceover_text, voice, music_volume,
-            voiceover_volume, clip_volume, no_duck, as_json, via, account):
-    """Flow 클립 + 생성된 음악 + 내레이션을 하나의 영상으로 합친다 (Flow 크레딧 0)."""
-    from gemflow import compose as C
-
-    settings = _service().settings
-    out = Path(out_file) if out_file else C.default_out_file(settings)
-    try:
-        if music and music_prompt:
-            raise click.UsageError("--music 과 --music-prompt 중 하나만")
-        if voiceover and voiceover_text:
-            raise click.UsageError("--voiceover 와 --voiceover-text 중 하나만")
-        if music_prompt:
-            if via == "flow":
-                raise click.UsageError("Google Flow는 음악을 만들지 않음 — 음악은 flow_music 사용")
-            if via == "api":
-                raise click.UsageError("음악 API fallback은 없음 — flow_music 또는 gemini_web을 사용")
-            music = str(C.generate_music(settings, music_prompt, clip=music_clip, via=via, account=account))
-        vo = voiceover
-        if voiceover_text:
-            voice_tmp = out.with_name(out.stem + "-voice.mp3")
-            vo = str(C.narrate(settings, Path(voiceover_text).read_text(encoding="utf-8"), voice_tmp, voice=voice))
-        path = C.assemble(settings, [Path(c) for c in clips], out, music=Path(music) if music else None,
-                          voiceover=Path(vo) if vo else None, music_volume=music_volume,
-                          voiceover_volume=voiceover_volume, clip_volume=clip_volume, duck=not no_duck)
-    except C.ComposeError as e:
-        click.echo(str(e), err=True)
-        sys.exit(1)
-    if as_json:
-        click.echo(json.dumps({"out_file": str(path)}, ensure_ascii=False, indent=2))
-    else:
-        click.echo(str(path))
 
 
 @main.command()
@@ -764,7 +331,7 @@ def spend(as_json):
 @click.option("--days", default=7, show_default=True)
 @click.option("--json", "as_json", is_flag=True)
 def usage(days, as_json):
-    """최근 N일 사용량: 경로별 생성 수, Flow 크레딧, API 비용."""
+    """최근 N일 사용량: 경로별 생성 수, API 비용."""
     u = _service().usage(days)
     if as_json:
         click.echo(json.dumps(u, ensure_ascii=False, indent=2))
@@ -772,11 +339,10 @@ def usage(days, as_json):
     click.echo(f"최근 {days}일")
     for r in u["by_route"]:
         kinds = ", ".join(f"{k} {n}" for k, n in r["kinds"].items())
-        extra = (f"  Flow 크레딧 {r['flow_credits']:g}" if r["flow_credits"] else "") + \
-                (f"  API ${r['usd']:.2f}" if r["usd"] else "")
+        extra = f"  API ${r['usd']:.2f}" if r["usd"] else ""
         click.echo(f"  {r['route']:<22} {r['runs']:>3}건 ({kinds}){extra}")
     t = u["totals"]
-    click.echo(f"합계 {t['runs']}건 성공, {t['failed']}건 실패/보류, Flow 크레딧 {t['flow_credits']:g}, API ${t['usd']:.2f}")
+    click.echo(f"합계 {t['runs']}건 성공, {t['failed']}건 실패/보류, API ${t['usd']:.2f}")
 
 
 @main.group(name="eval")
@@ -1115,25 +681,24 @@ def accounts_list(as_json):
     from gemflow.config import Settings
 
     s = Settings.load()
-    rows = [{"name": a, "gflow_profile": s.gflow_profile(a), "priority": i + 1} for i, a in enumerate(s.accounts)]
+    rows = [{"name": a, "priority": i + 1} for i, a in enumerate(s.accounts)]
     if as_json:
         click.echo(json.dumps(rows, ensure_ascii=False, indent=2))
     elif not rows:
-        click.echo("계정이 없습니다. `gemflow auth import --account NAME` 또는 `gemflow accounts add NAME`")
+        click.echo("계정이 없습니다. `gemflow auth login --account NAME` 또는 `gemflow accounts add NAME`")
     else:
         for r in rows:
-            click.echo(f"{r['priority']}. {r['name']}  (gflow 프로필: {r['gflow_profile']})")
+            click.echo(f"{r['priority']}. {r['name']}")
 
 
 @accounts.command("add")
 @click.argument("name")
-@click.option("--gflow-profile", default=None, help="gflow 프로필 이름 (기본: 계정 이름과 같음)")
-def accounts_add(name, gflow_profile):
+def accounts_add(name):
     """계정을 등록만 한다 (로그인 세션은 auth import|login으로 따로 만든다)."""
     from gemflow.config import Settings
 
     try:
-        added = Settings.load().add_account(name, gflow_profile)
+        added = Settings.load().add_account(name)
     except ValueError as e:
         raise click.UsageError(str(e)) from None
     click.echo(f"{'등록' if added else '이미 있음'}: {name}")
@@ -1145,50 +710,6 @@ def accounts_remove(name):
     from gemflow.config import Settings
 
     click.echo(f"제거: {name}" if Settings.load().remove_account(name) else f"없는 계정: {name}")
-
-
-@auth.command("import")
-@click.option("--account", required=True)
-@click.option("--gflow-profile", default=None, help="기본: 같은 이름의 gflow 프로필")
-@click.option("--surface", type=click.Choice(["gemini_web", "flow_music"]), default="gemini_web")
-@click.option("--force", is_flag=True)
-def auth_import(account, gflow_profile, force, surface):
-    """로그인된 gflow 프로필을 Gemini 웹 프로필로 복사."""
-    from gemflow.config import Settings
-    from gemflow.providers.flow_music import auth as fmauth
-    from gemflow.providers.gemini_web import auth as wauth
-
-    settings = Settings.load()
-    try:
-        src = gflow_profile or settings.gflow_profile(account)
-        target_auth = fmauth if surface == "flow_music" else wauth
-        click.echo(f"복사 완료: {target_auth.import_from_gflow(account, src, force=force)}")
-        settings.add_account(account, gflow_profile)
-    except ValueError as e:
-        raise click.UsageError(str(e)) from None
-    click.echo(f"계정 등록: {account}")
-
-
-def _run_interactive(argv: list[str]) -> int:
-    return subprocess.call(argv)
-
-
-@auth.command("flow")
-@click.option("--account", required=True)
-def auth_flow(account):
-    """Flow(gflow)에 로그인: gflow의 로그인 창을 연다. 끝나면 `auth import`로 Gemini 웹 프로필에 복사."""
-    from gemflow import gflow_bin
-    from gemflow.config import Settings
-
-    s = Settings.load()
-    try:
-        s.add_account(account)
-    except ValueError as e:
-        raise click.UsageError(str(e)) from None
-    code = _run_interactive([gflow_bin.resolve(s), "auth", "login", "--profile", s.gflow_profile(account)])
-    if code == 0:
-        click.echo(f"Flow 로그인 완료. 이어서: gemflow auth import --account {account}")
-    sys.exit(code)
 
 
 @auth.command("login")
@@ -1219,7 +740,7 @@ def auth_status(account, surface):
 
     names = [account] if account else Settings.load().accounts
     if not names:
-        click.echo("계정이 없습니다. `gemflow auth import --account NAME`")
+        click.echo("계정이 없습니다. `gemflow auth login --account NAME`")
     for acct in names:
         click.echo(json.dumps((fmauth if surface == "flow_music" else wauth).status(acct), ensure_ascii=False))
 
@@ -1269,38 +790,22 @@ def flowmusic_doctor(account, as_json):
               help="stdio(세션마다 1개, 기본) | http(시스템에 1개만 띄우고 모든 에이전트가 URL로 접속)")
 @click.option("--host", default="127.0.0.1", help="http 바인딩 주소 (루프백만 허용)")
 @click.option("--port", default=18792, type=int, help="http 포트")
-@click.option("--with-gflow/--no-gflow", default=True,
-              help="http에서 gflow MCP 프로세스 1개를 모든 세션이 공유하도록 /gflow/mcp로 제공")
-def mcp(transport, host, port, with_gflow):
+def mcp(transport, host, port):
     """MCP 서버. 중앙 1개 운영: `gemflow mcp --transport http` (systemd 사용자 서비스 권장)."""
     from gemflow import mcp_server
 
     if transport == "http" and host not in ("127.0.0.1", "localhost", "::1"):
         raise click.UsageError("http는 루프백 주소(127.0.0.1/localhost/::1)에만 바인딩합니다")
-    if with_gflow:
-        mcp_server.run(transport, host, port)
-    else:
-        mcp_server.run(transport, host, port, with_gflow=False)
-
-
-def _updater():
-    from gemflow import paths
-    from gemflow.config import Settings
-    from gemflow.store import Store
-    from gemflow.updater import Updater
-
-    return Updater(Settings.load(), Store(paths.db_path()))
+    mcp_server.run(transport, host, port)
 
 
 @main.command("update")
 @click.option("--check", "check_only", is_flag=True, help="업데이트 가능 여부만 확인 (변경 없음)")
-@click.option("--with-gflow/--no-gflow", default=True, show_default=True,
-              help="내부 gflow-cli도 함께 최신 릴리스로 업데이트")
 @click.option("--restart/--no-restart", "restart_mcp", default=True, show_default=True,
               help="업데이트가 적용되면 실행 중인 mcp-gemflow.service를 재시작")
 @click.option("--ref", default=None, help="특정 GitHub 브랜치·태그 지정 (기본: 최신 릴리스 또는 main)")
 @click.option("--json", "as_json", is_flag=True)
-def update_self(check_only, with_gflow, restart_mcp, ref, as_json):
+def update_self(check_only, restart_mcp, ref, as_json):
     """GitHub(DeclanJeon/gemflow)에서 gemflow를 최신 버전으로 업데이트."""
     from gemflow import paths
     from gemflow.config import Settings
@@ -1309,7 +814,6 @@ def update_self(check_only, with_gflow, restart_mcp, ref, as_json):
 
     r = SelfUpdater(Settings.load(), Store(paths.db_path())).run(
         check_only=check_only,
-        with_gflow=with_gflow,
         restart_mcp=restart_mcp,
         ref=ref,
     )
@@ -1326,60 +830,10 @@ def update_self(check_only, with_gflow, restart_mcp, ref, as_json):
             click.echo(f"  commit: {r['previous_commit']} -> {r['commit']}")
         elif r.get("target"):
             click.echo(f"  target: {r['target']}")
-        if "gflow" in r:
-            g = r["gflow"]
-            click.echo(f"  gflow: {g.get('result')} ({g.get('version') or g.get('installed') or '?'})")
         if r.get("mcp_restarted"):
             click.echo("  mcp-gemflow.service 재시작 완료")
     bad = r.get("result") in ("dirty-worktree", "failed")
     sys.exit(1 if bad else 0)
-
-
-@main.group()
-def updater():
-    """gflow 자동 업데이트 (GitHub 릴리스 → 점검 → 실패 시 되돌림)."""
-
-
-@updater.command("run")
-def updater_run():
-    """지금 한 번 확인·업데이트."""
-    r = _updater().run()
-    click.echo(json.dumps(r, ensure_ascii=False))
-    sys.exit(1 if r["result"] in ("rolled-back", "rollback-failed", "install-failed", "gflow-missing") else 0)
-
-
-@updater.command("status")
-def updater_status():
-    click.echo(json.dumps(_updater().status(), ensure_ascii=False, indent=2))
-
-
-@updater.command("rollback")
-def updater_rollback():
-    """직전 gflow 버전으로 되돌리고 현재 버전을 차단."""
-    click.echo(json.dumps(_updater().rollback(), ensure_ascii=False))
-
-
-@updater.command("unblock")
-@click.argument("version")
-def updater_unblock(version):
-    _updater().unblock(version)
-    click.echo(f"{version} 차단 해제")
-
-
-@updater.command("install")
-def updater_install():
-    """30분마다 도는 systemd 사용자 타이머 설치."""
-    from gemflow import systemd
-
-    click.echo(f"설치: {systemd.install()}")
-
-
-@updater.command("uninstall")
-def updater_uninstall():
-    from gemflow import systemd
-
-    systemd.uninstall()
-    click.echo("타이머 제거")
 
 
 @main.command()
@@ -1401,14 +855,9 @@ def doctor(live):
         ok = ok and good
         click.echo(("OK   " if good else "FAIL ") + msg)
 
-    from gemflow import gflow_bin
-
-    exe = gflow_bin.resolve(s)
-    kind = "gemflow와 함께 설치된 gflow" if gflow_bin.is_bundled(s) else ("설정한 gflow" if s.gflow_bin else "PATH의 gflow")
-    line(bool(_sh.which(exe) or Path(exe).is_file()), f"{kind}: {exe}")
     line(bool(_sh.which("google-chrome") or _sh.which("google-chrome-stable")), "시스템 Chrome")
     if not s.accounts:
-        line(False, "등록된 계정 없음 — gemflow auth import --account NAME (또는 auth login / accounts add)")
+        line(False, "등록된 계정 없음 — gemflow auth login --account NAME (또는 accounts add)")
     for acct in s.accounts:
         line((profile_dir(acct) / "Default").exists(), f"Gemini 웹 프로필 {acct}: {profile_dir(acct)}")
     click.echo(("OK   " if load_api_key() else "INFO ") + "GEMINI_API_KEY " + ("있음" if load_api_key() else
@@ -1421,7 +870,7 @@ def doctor(live):
                "없음 — 흑백 만화 PDF 변환에 필요: sudo apt install poppler-utils"))
     click.echo(f"INFO 출력 폴더: {s.output_dir}")
     click.echo(f"INFO DB: {paths.db_path()}")
-    click.echo("INFO gflow: " + json.dumps(_updater().status(), ensure_ascii=False))
+    click.echo(f"INFO Gemini 웹 표면: {s.gemini_web_surface} (agent=gemini.google.com/agent, chat=/app 새 채팅)")
     if live:
         from gemflow.providers.gemini_web import auth as wauth
 
@@ -1484,7 +933,7 @@ def _emit_studio(job: dict, as_json: bool) -> None:
 
 @main.group()
 def parallax():
-    """스크롤 연동 2.5D 패럴랙스 사이트 (Flow Nano Banana 3 투명 레이어)."""
+    """스크롤 연동 2.5D 패럴랙스 사이트 (Gemini 웹 투명 레이어)."""
 
 
 @parallax.command("plan")
@@ -1513,7 +962,7 @@ def parallax_plan(brief, scenes, style, out):
 @click.option("--dry-run", is_flag=True, help="생성하지 않고 호출 계획만 출력")
 @click.option("--json", "as_json", is_flag=True)
 def parallax_build(spec_file, out, account, retries, dry_run, as_json):
-    """spec.json → 장면 배경 → 투명 레이어(알파 검사) → WebP → index.html. Flow 전용, API 비용 없음."""
+    """spec.json → 장면 배경 → 투명 레이어(알파 검사) → WebP → index.html. API 비용 없음."""
     from gemflow import parallax as pxm
 
     try:
@@ -1524,7 +973,7 @@ def parallax_build(spec_file, out, account, retries, dry_run, as_json):
     try:
         report = pxm.build(spec, Path(out), gen, retries=retries, dry_run=dry_run)
     except pxm.ParallaxBlocked as e:
-        click.echo(f"Flow가 거절함: {e}\n수십 분 뒤 같은 명령을 다시 실행하면 만든 레이어는 건너뛰고 이어서 진행합니다.", err=True)
+        click.echo(f"Gemini가 거절함: {e}\n수십 분 뒤 같은 명령을 다시 실행하면 만든 레이어는 건너뛰고 이어서 진행합니다.", err=True)
         raise SystemExit(10) from None
     except pxm.ParallaxError as e:
         click.echo(f"실패: {e}", err=True)
@@ -1532,7 +981,7 @@ def parallax_build(spec_file, out, account, retries, dry_run, as_json):
     if as_json:
         click.echo(json.dumps(report, ensure_ascii=False, indent=2))
     elif dry_run:
-        click.echo(f"계획: Flow 생성 {report['total']}회")
+        click.echo(f"계획: 생성 {report['total']}회")
         for c in report["calls"]:
             click.echo(f"  {c['scene']}/{c['plane']}{' (투명)' if c['transparent'] else ''}")
     else:
@@ -1571,93 +1020,3 @@ def studio_resume(job_id, no_wait, as_json):
     except KeyError as e:
         raise click.UsageError(str(e.args[0])) from None
     _emit_studio(job, as_json)
-
-
-@main.group("flow-tool")
-def flow_tool():
-    """flow.google.com Flow Tools(애플릿) 목록·실행 (flow-sdk 직접 구동)."""
-
-
-@flow_tool.command("list")
-@click.option("--json", "as_json", is_flag=True)
-def flow_tool_list(as_json):
-    """내장된 Flow Tools 카탈로그 출력."""
-    from gemflow.flow_tools import FLOW_TOOLS
-
-    rows = [{"slug": t.slug, "tool_id": t.tool_id, "name": t.name, "description": t.description}
-            for t in FLOW_TOOLS.values()]
-    if as_json:
-        click.echo(json.dumps(rows, ensure_ascii=False, indent=2))
-    else:
-        for r in rows:
-            click.echo(f"{r['slug']:<18} {r['name']:<18} {r['description']}")
-
-
-@flow_tool.command("run")
-@click.argument("tool")
-@click.option("--project", required=True, help="도구가 추가된 Flow 프로젝트 id")
-@click.option("--op", default="image", show_default=True,
-              help="flow-sdk 작업: image|image_layers|svg_layers|video|video_experimental|text")
-@click.option("--prompt", default=None, help="프롬프트")
-@click.option("--args", "args_json", default=None, help="flow-sdk 옵션 JSON (예: '{\"aspectRatio\":\"16:9\"}')")
-@click.option("--upload", "uploads", multiple=True, type=click.Path(exists=True, dir_okay=False),
-              help="파일을 업로드하고 media id를 결과에 기록 (반복 가능)")
-@click.option("--source", default=None, help="기본 입력 (로컬 파일 또는 Flow 미디어 UUID)")
-@click.option("--ref", "refs", multiple=True, help="참조 입력 (로컬 파일 또는 Flow 미디어 UUID; 반복 가능)")
-@click.option("--out-dir", type=click.Path(file_okay=False), default=None)
-@click.option("--account", default=None)
-@click.option("--json", "as_json", is_flag=True)
-def flow_tool_run(tool, project, op, prompt, args_json, uploads, source, refs, out_dir, account, as_json):
-    """Flow Tools 애플릿을 열어 flow-sdk generate 작업을 실행하고 결과를 저장."""
-    from gemflow import paths as gpaths
-    from gemflow.config import Settings
-    from gemflow.flow_tools import FlowToolError, FlowToolSession, resolve_op, resolve_tool, run_generate
-    from gemflow.gate import GateBusy, job_gate
-    from gemflow.providers.flow import flow_pace
-    from gemflow.service import NO_ACCOUNTS_HINT
-
-    settings = Settings.load()
-    try:
-        ft = resolve_tool(tool)
-        resolve_op(op)
-        args = json.loads(args_json) if args_json else None
-        if args is not None and not isinstance(args, dict):
-            raise click.UsageError("--args는 JSON 객체여야 합니다")
-    except (FlowToolError, ValueError) as e:
-        raise click.UsageError(str(e)) from None
-
-    acct = account or (settings.accounts[0] if settings.accounts else None)
-    if acct is None:
-        raise click.UsageError(NO_ACCOUNTS_HINT)
-
-    folder = Path(out_dir).expanduser() if out_dir else gpaths.ensure(settings.output_dir / "flow-tools")
-
-    try:
-        with job_gate(settings.gate_wait_s):
-            flow_pace(acct, *settings.flow_submit_gap_s)
-            with FlowToolSession(settings, acct, project, ft) as applet:
-                res = run_generate(
-                    applet, ft, op, prompt=prompt, args=args, uploads=uploads,
-                    source=source, refs=refs, out_dir=folder,
-                )
-    except (FlowToolError, GateBusy) as e:
-        res = {"status": "failed", "detail": str(e)}
-
-    res["route"] = f"flow:{acct}"
-    if as_json:
-        click.echo(json.dumps(res, ensure_ascii=False, indent=2))
-    elif res.get("status") == "succeeded":
-        click.echo(f"[succeeded] {ft.slug} op={res['op']}")
-        for f in res.get("files", []):
-            click.echo(f"  {f}")
-        if res.get("result", {}).get("text") and not res.get("files"):
-            click.echo(res["result"]["text"])
-    else:
-        click.echo("실패: " + str(res.get("detail")), err=True)
-    if res.get("status") != "succeeded":
-        raise SystemExit(1)
-
-
-
-if __name__ == "__main__":
-    main()

@@ -1,4 +1,4 @@
-"""Scroll-driven multi-plane (2.5D) parallax microsite on Flow's Nano Banana 3 transparent layers.
+"""Scroll-driven multi-plane (2.5D) parallax microsite on transparent image layers (needs a generator that returns real RGBA; the Gemini web agent returns JPEG, so builds report unsupported).
 
 Follows Google's ``nano-banana-parallax`` workflow (plan the whole frame → scene plate → transparent mid/near layers
 referencing the plate → alpha QA → site) but generates through Flow only: Nano Banana 3 makes true RGBA images from a
@@ -18,7 +18,7 @@ import re
 import shutil
 import threading
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from gemflow import alpha
@@ -357,15 +357,15 @@ def render_html(spec: Spec, assets: dict[str, dict[str, str]]) -> str:
 
 # ---- integration ------------------------------------------------------------------------------
 def service_generator(svc, account: str | None = None) -> Generator:
-    """Generate through gemflow's Flow route (job store, update gate, pacing). Never approves a paid API call."""
+    """Generate through gemflow's Gemini web route (job store, pacing). Never approves a paid API call."""
     from gemflow.router import EXIT
 
     def gen(req: GenRequest) -> list[Path]:
-        res = svc.submit(req, via="flow", account=account)
+        res = svc.submit(req, via="gemini_web", account=account)
         if res.status == "succeeded" and res.files:
             return [Path(f) for f in res.files]
         if res.exit_code == EXIT["blocked"]:
-            raise ParallaxBlocked(res.detail or "Flow가 비정상 활동으로 거절")
+            raise ParallaxBlocked(res.detail or "Gemini가 비정상 활동으로 거절")
         raise ParallaxError(f"{res.status}: {res.detail}")
 
     return gen

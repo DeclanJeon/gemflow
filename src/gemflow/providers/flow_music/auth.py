@@ -1,11 +1,8 @@
-"""Flow Music sessions: copy a signed-in Google/gflow profile, interactive login, status."""
+"""Flow Music sessions: interactive login, status."""
 
 from __future__ import annotations
 
-import shutil
-import sqlite3
 import time
-from pathlib import Path
 
 from gemflow.providers.flow_music.browser import FLOWMUSIC_URL, launch, profile_dir, profile_lock
 
@@ -13,28 +10,6 @@ _SKIP = {"SingletonLock", "SingletonCookie", "SingletonSocket", "lockfile", "Cac
          "GPUCache", "GPUPersistentCache", "GrShaderCache", "ShaderCache", "DawnCache", "Crashpad",
          "BrowserMetrics", "component_crx_cache", "extensions_crx_cache", "Service Worker",
          "optimization_guide_model_store", "segmentation_platform", ".gflow-lease"}
-
-
-def gflow_profile_dir(gflow_profile: str) -> Path:
-    return Path.home() / ".local" / "share" / "gflow-cli" / f"profile_{gflow_profile}"
-
-
-def import_from_gflow(account: str, gflow_profile: str, force: bool = False) -> Path:
-    src = gflow_profile_dir(gflow_profile)
-    if not (src / "Default" / "Cookies").is_file():
-        raise FileNotFoundError(f"gflow 프로필에 로그인 세션 없음: {src}")
-    dest = profile_dir(account)
-    if dest.exists():
-        if not force:
-            raise FileExistsError(f"이미 있음: {dest} (--force로 덮어쓰기)")
-        shutil.rmtree(dest)
-    shutil.copytree(src, dest, ignore=lambda d, names: [n for n in names if n in _SKIP or n.endswith(".lock")])
-    for db in ("Cookies", "Login Data"):
-        s, d = src / "Default" / db, dest / "Default" / db
-        if s.is_file():
-            with sqlite3.connect(f"file:{s}?mode=ro", uri=True) as a, sqlite3.connect(d) as b:
-                a.backup(b)
-    return dest
 
 
 def _signed_in(page) -> bool:

@@ -12,7 +12,6 @@ import pytest
 
 from tests.support import S
 from gemflow import pricing
-from gemflow.config import Settings
 from gemflow.domain import Estimate, GenRequest, QuotaExhausted, Success
 from gemflow.providers.aistudio import AiStudioProvider
 from gemflow.router import Router
@@ -91,26 +90,6 @@ def test_i2_video_button_pattern(name, ok):
     assert bool(pat.search(name)) is ok
 
 
-# I3 ---------------------------------------------------------------------------
-def test_i3_updater_verifies_pinned_video_model(tmp_path):
-    from tests.test_updater import FakeGflow, mk
-
-    models = {"image": {"models": [{"name": "NARWHAL", "aliases": ["nano2"]}, {"name": "NB3", "aliases": ["nano3"]}]},
-              "video": {"models": [{"name": "veo_3_1_lite", "aliases": ["veo-lite"]}]}}
-
-    class NoOmni(FakeGflow):
-        def __call__(self, argv, env, timeout):
-            if argv[1:] == ["models", "--json"]:
-                import json
-                return 0, json.dumps(models), ""
-            return super().__call__(argv, env, timeout)
-
-    u, store, notes = mk(tmp_path, gflow=NoOmni())
-    fails = u.verify("0.112.0") if False else None
-    r = u.run()
-    assert r["result"] == "rolled-back" and any("omni-1.2-flash" in f for f in r["failures"])
-
-
 # I4 ---------------------------------------------------------------------------
 def test_i4_gemini_web_quota_is_per_kind(env):
     r, store, provs, _ = env
@@ -138,71 +117,6 @@ def test_m1_job_heartbeat_survives_long_multi_route_run(env):
     provs["flow"], provs["gemini_web"] = Slow("flow"), Slow("gemini_web")
     res = r.run(job(store, kind="image"))
     assert seen == [0, 0, 0, 0] and res.status == "succeeded"
-
-
-# M2 ---------------------------------------------------------------------------
-def test_m2_updater_recovers_from_crash_after_install(tmp_path):
-    from tests.test_updater import FakeGflow, mk
-
-    g = FakeGflow(installed="0.112.0", broken={"0.112.0"})
-    u, store, notes = mk(tmp_path, gflow=g)
-    store.meta_set("gflow_installing", '{"from": "0.111.0", "to": "0.112.0"}')
-    r = u.run()
-    assert r["result"] == "rolled-back" and g.version == "0.111.0" and "0.112.0" in u.blocked()
-    assert store.meta_get("gflow_installing") in (None, "")
-
-
-def test_m2_updater_reinstalls_previous_when_gflow_missing_after_crash(tmp_path):
-    from tests.test_updater import FakeGflow, mk
-
-    class Gone(FakeGflow):
-        def __call__(self, argv, env, timeout):
-            if argv[0] == "uv":
-                self.version = argv[3].split("==")[1]
-                return 0, "", ""
-            if argv[1:] == ["--version"] and self.version is None:
-                return 127, "", "not found"
-            return super().__call__(argv, env, timeout)
-
-    g = Gone()
-    g.version = None
-    u, store, notes = mk(tmp_path, gflow=g)
-    store.meta_set("gflow_installing", '{"from": "0.111.0", "to": "0.112.0"}')
-    u.run()
-    assert g.version in ("0.111.0", "0.112.0")  # something is installed again (recovery or normal update)
-
-
-def test_m2_marker_cleared_after_normal_update(tmp_path):
-    from tests.test_updater import mk
-
-    u, store, _ = mk(tmp_path)
-    assert u.run()["result"] == "updated" and not store.meta_get("gflow_installing")
-
-
-# M3 ---------------------------------------------------------------------------
-def test_m3_manual_rollback_respects_gate(tmp_path):
-    from gemflow.gate import job_gate
-    from tests.test_updater import mk
-
-    u, store, _ = mk(tmp_path)
-    u.run()
-    with job_gate():
-        assert u.rollback()["result"] == "deferred"
-    assert u.rollback()["result"] == "rolled-back"
-
-
-# M4 ---------------------------------------------------------------------------
-def test_m4_approval_survives_update_window(env):
-    from gemflow import gate
-
-    r, store, provs, _ = env
-    r.settings.gate_wait_s = 0.5
-    provs["lyria"].unsupported = None  # API key present: Lyria leads for music
-    provs["gemini_web"].outcomes = {"*": [QuotaExhausted()] * 2}
-    res = r.run(job(store))
-    with gate.update_window():  # an update is installing; the Lyria API does not depend on gflow
-        ok = r.approve(res.approval["approval_id"], "mcp")
-    assert ok.status == "succeeded" and len(provs["lyria"].calls) == 1
 
 
 # M5 ---------------------------------------------------------------------------

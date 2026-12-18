@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 — 2026-12-18
+- **gflow / Google Flow 제거.** `gflow-cli` 의존성, `/gflow/mcp` 브리지, Flow 프로바이더, `flow_*`·`character`·`scene`·`instructions`·`credits`·`compose`·`extract`·`upscale`·`flow-tool`·`updater` 명령/도구와 systemd gflow 업데이트 타이머를 삭제했습니다. `gemflow update`는 gemflow 자체만 업데이트합니다.
+- **Gemini 웹 기본 표면을 에이전트(`gemini.google.com/agent`)로 변경.** 새 채팅의 `업로드 및 도구` 메뉴 대신, 지속되는 에이전트 스레드에 평문으로 요청하고 새로 생긴 이미지/동영상/음악 카드를 다운로드합니다. `gemini_web_surface = "chat"`으로 기존 새 채팅 방식을 쓸 수 있습니다.
+- 기본 라우팅: music `gemini_web → flow_music`, image/video `gemini_web → (승인 후) API`.
+- `auth import`(gflow 프로필 복사)와 `--gflow-profile`을 제거했습니다. `gemflow auth login --account NAME`을 사용하세요.
+- 투명 PNG가 필요한 `parallax build`는 Gemini 웹이 JPEG를 돌려주므로 지원되지 않습니다.
+
 ## 0.6.0 — 2026-12-17
 - 기본 이미지 라우팅을 **Gemini 웹(gemini.google.com) 우선 → Flow(gflow) 폴백**으로 변경했습니다. 한 장씩 생성하든 한 번에 여러 장 생성하든 같은 순서를 적용합니다.
 - `--model`/`--pro`/`--thinking`/`--transparent`/`--project`/`--character`/Flow 미디어 UUID 참조는 Gemini 웹에서 지원하지 않으므로 처음부터 Flow로 라우팅합니다.

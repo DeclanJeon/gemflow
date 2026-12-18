@@ -2,7 +2,6 @@ import base64
 from types import SimpleNamespace
 
 from tests.support import S
-from gemflow.config import Settings
 from gemflow.domain import ContentRefused, GenRequest, QuotaExhausted, Success, Transient, Unsupported
 from gemflow.providers.aistudio import AiStudioProvider
 

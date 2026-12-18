@@ -1,7 +1,6 @@
 from unittest.mock import MagicMock
 
 from tests.support import S
-from gemflow.config import Settings
 from gemflow.providers.gemini_web.driver import GeminiWebProvider
 
 

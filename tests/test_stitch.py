@@ -1,7 +1,6 @@
 import asyncio
 import base64
 import json
-from pathlib import Path
 
 import pytest
 
@@ -15,7 +14,6 @@ from gemflow.stitch import (
     generate_screen_args,
     normalize_project_id,
     parse_tool_result,
-    sanitize_response,
     save_screen_artifacts,
 )
 

@@ -1,5 +1,4 @@
 from tests.support import S
-from gemflow.config import Settings
 from gemflow.domain import GenRequest
 from gemflow.providers.gemini_web.driver import GeminiWebProvider, _prompt_text
 
@@ -42,4 +41,4 @@ def test_flow_media_uuid_reference_is_unsupported_on_gemini_web(tmp_path):
     local.write_bytes(b"png")
     assert p.unsupported_reason(GenRequest(kind="image", prompt="x", refs=(str(local),))) is None
     uuid_ref = "619edd60-ed09-4302-a567-2acbd7a59006"
-    assert "Flow 미디어" in (p.unsupported_reason(GenRequest(kind="image", prompt="x", refs=(uuid_ref,))) or "")
+    assert "로컬 파일" in (p.unsupported_reason(GenRequest(kind="image", prompt="x", refs=(uuid_ref,))) or "")

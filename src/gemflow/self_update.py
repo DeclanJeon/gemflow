@@ -1,4 +1,4 @@
-"""Self-update gemflow from GitHub (DeclanJeon/gemflow), with optional gflow sync and MCP restart."""
+"""Self-update gemflow from GitHub (DeclanJeon/gemflow), with MCP restart."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 
 from gemflow import paths
 from gemflow.config import Settings
-from gemflow.providers.flow import Runner, subprocess_runner
+from gemflow.runner import Runner, subprocess_runner
 from gemflow.store import Store
 
 REPO = "DeclanJeon/gemflow"
@@ -61,7 +61,6 @@ class SelfUpdater:
         runner: Runner = subprocess_runner,
         repo_dir: Path | None = None,
         current_version: str | None = None,
-        gflow_updater=None,
     ) -> None:
         self.settings = settings
         self.store = store
@@ -69,7 +68,6 @@ class SelfUpdater:
         self.runner = runner
         self.repo_dir = repo_dir if repo_dir is not None else _default_repo_dir()
         self._current_version = current_version
-        self._gflow_updater = gflow_updater
 
     def current_version(self) -> str:
         return self._current_version or _installed_version()
@@ -161,29 +159,15 @@ class SelfUpdater:
         rc, _, _ = self.runner(["systemctl", "--user", "restart", MCP_SERVICE], {}, 30)
         return rc == 0
 
-    def _run_gflow_update(self) -> dict:
-        if self._gflow_updater is not None:
-            return self._gflow_updater.run()
-        from gemflow.updater import Updater
-
-        return Updater(self.settings, self.store).run()
-
     def run(
         self,
         *,
         check_only: bool = False,
-        with_gflow: bool = True,
         restart_mcp: bool = True,
         ref: str | None = None,
     ) -> dict:
         if check_only:
-            res = self.check(ref=ref)
-            if with_gflow:
-                from gemflow.updater import Updater
-
-                gu = self._gflow_updater or Updater(self.settings, self.store)
-                res["gflow_status"] = gu.status() if hasattr(gu, "status") else None
-            return res
+            return self.check(ref=ref)
 
         lock = paths.ensure(paths.state_dir()) / "self-updater.lock"
         with open(lock, "w") as fh:
@@ -191,9 +175,9 @@ class SelfUpdater:
                 fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return {"result": "already-running"}
-            return self._run_locked(with_gflow=with_gflow, restart_mcp=restart_mcp, ref=ref)
+            return self._run_locked(restart_mcp=restart_mcp, ref=ref)
 
-    def _run_locked(self, *, with_gflow: bool, restart_mcp: bool, ref: str | None) -> dict:
+    def _run_locked(self, *, restart_mcp: bool, ref: str | None) -> dict:
         mode = self.detect_mode()
         if mode == "editable-git":
             res = self._update_editable_git(ref=ref)
@@ -204,12 +188,6 @@ class SelfUpdater:
             return res
 
         updated = res.get("result") == "updated"
-        if with_gflow:
-            gflow_res = self._run_gflow_update()
-            res["gflow"] = gflow_res
-            if gflow_res.get("result") == "updated":
-                updated = True
-
         res["mcp_restarted"] = self._restart_mcp_if_active() if (restart_mcp and updated) else False
         return res
 

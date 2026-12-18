@@ -7,5 +7,6 @@ ACCOUNTS = ["alice", "bob"]
 
 def S(**kw) -> Settings:  # noqa: N802 - short on purpose
     kw.setdefault("accounts", list(ACCOUNTS))
-    kw.setdefault("gflow_bin", "gflow")  # tests never depend on which gflow the machine has
+    # Router unit tests use fake providers named after the old routes ("flow" stands in for "any second route").
+    kw.setdefault("order", {"music": ["flow_music", "gemini_web"], "image": ["gemini_web", "flow"], "video": ["flow"]})
     return Settings(**kw)

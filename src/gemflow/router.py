@@ -19,7 +19,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from gemflow import artifacts, paths, pricing
-from gemflow.gate import GateBusy, job_gate
 from gemflow.config import Settings
 from gemflow.domain import (
     AuthRequired,
@@ -37,11 +36,6 @@ from gemflow.domain import (
 )
 from gemflow.store import Store
 
-
-def update_hint(store: Store) -> str | None:
-    from gemflow.updater import recent_update_hint
-
-    return recent_update_hint(store)
 
 API = "aistudio"
 Approver = Callable[[dict], bool]
@@ -111,16 +105,9 @@ class Router:
         # one cheap extra attempt that returns QuotaExhausted (no spend) and is then remembered for that kind.
         return f"{route.key}:{kind}"
 
-    def _gated(self, job_id: str, fn):
-        try:
-            with job_gate(self.settings.gate_wait_s):
-                return fn()
-        except GateBusy as e:
-            return self._finish(job_id, "failed", "transient", None, detail=f"{e} — 잠시 후 다시 시도")
-
     def run(self, job_id: str, approver: Approver | None = None) -> JobResult:
         try:
-            return self._gated(job_id, lambda: self._run(job_id, approver))
+            return self._run(job_id, approver)
         except BaseException as e:
             if (self.store.get_job(job_id) or {}).get("status") in ("running", "queued"):
                 self.store.set_job(job_id, status="failed", exit_code=1,
@@ -187,8 +174,6 @@ class Router:
                                       f" {out.detail}".strip())
                 case UiDrift():
                     detail = f"{route.key}: {out.detail}"
-                    if route.provider == "flow" and (hint := update_hint(self.store)):
-                        detail += f" | {hint}"
                     return self._fail(job_id, route, "drift", detail)
                 case ContentRefused():
                     return self._fail(job_id, route, "refused", f"{route.key}: {out.reason}")
@@ -218,10 +203,7 @@ class Router:
                 return "auth", (f"{route.key}: 로그인 필요 — `gemflow auth login --account {route.account}`"
                                 f" {out.detail}".strip())
             case UiDrift():
-                detail = f"{route.key}: {out.detail}"
-                if hint := update_hint(self.store):
-                    detail += f" | {hint}"
-                return "drift", detail
+                return "drift", f"{route.key}: {out.detail}"
             case _:
                 return "transient", f"{route.key}: {_detail(out)}"
 

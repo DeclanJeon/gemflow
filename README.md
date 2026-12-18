@@ -1,4 +1,7 @@
 <p align="center">
+
+> **0.7.0:** gflow/Google Flow was removed. gemflow now drives gemini.google.com through the Gemini **Agent** page (`/agent`) by default (`gemini_web_surface = "agent"`; `"chat"` restores the old new-chat flow). Sections below that mention gflow/Flow commands are historical.
+
   <img src="docs/assets/banner.png" alt="gemflow — Flow Music·Flow·Gemini 구독 한도를 먼저 쓰는 음악 · 이미지 · 영상 생성기" width="100%">
 </p>
 

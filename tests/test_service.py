@@ -7,7 +7,6 @@ from click.testing import CliRunner
 
 from tests.support import S
 from gemflow import cli
-from gemflow.config import Settings
 from gemflow.domain import GenRequest, QuotaExhausted
 from gemflow.router import Router
 from gemflow.service import Service
@@ -98,10 +97,10 @@ def test_cli_music_noninteractive_needs_approval_exit20(tmp_path, monkeypatch):
 def test_cli_image_options_reach_request(tmp_path, monkeypatch):
     svc, provs = make(tmp_path)
     monkeypatch.setattr(cli, "_service", lambda: svc)
-    res = CliRunner().invoke(cli.main, ["image", "cat", "--aspect", "1:1", "-n", "2", "--via", "flow",
+    res = CliRunner().invoke(cli.main, ["image", "cat", "--aspect", "1:1", "-n", "2", "--via", "gemini_web",
                                         "--account", "bob", "--json"])
     assert res.exit_code == 0, res.output
-    assert provs["flow"].calls == [("bob", "cat")]
+    assert provs["gemini_web"].calls == [("bob", "cat")]
     job = svc.store.get_job(json.loads(res.output)["job_id"])
     assert GenRequest.from_json(job["request"]).count == 2
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 from click.testing import CliRunner
 
@@ -98,7 +97,7 @@ def test_run_editable_git_refuses_dirty_worktree(tmp_path: Path, monkeypatch) ->
         return 0, "", ""
 
     u = SelfUpdater(Settings(), _store(tmp_path), http=FakeHttp({}), runner=runner, repo_dir=repo)
-    res = u.run(with_gflow=False, restart_mcp=False)
+    res = u.run(restart_mcp=False)
     assert res["result"] == "dirty-worktree"
     assert "README.md" in res["dirty_files"]
     assert not any("pull" in c for c in calls)
@@ -133,14 +132,12 @@ def test_run_editable_git_clean_pull_and_restart_when_active(tmp_path: Path, mon
             return 0, "", ""
         return 1, "", f"unexpected: {argv}"
 
-    gflow_updater = SimpleNamespace(run=lambda: {"result": "up-to-date", "installed": "0.119.0"})
     u = SelfUpdater(Settings(), _store(tmp_path), http=FakeHttp({}), runner=runner,
-                     repo_dir=repo, gflow_updater=gflow_updater)
-    res = u.run(with_gflow=True, restart_mcp=True)
+                     repo_dir=repo)
+    res = u.run(restart_mcp=True)
     assert res["result"] == "updated"
     assert res["previous_commit"] == "aaaa1111bbbb"
     assert res["commit"] == "cccc2222dddd"
-    assert res["gflow"] == {"result": "up-to-date", "installed": "0.119.0"}
     assert res["mcp_restarted"] is True
     assert ["systemctl", "--user", "restart", "mcp-gemflow.service"] in calls
 
@@ -166,7 +163,7 @@ def test_run_editable_git_up_to_date_does_not_restart_mcp(tmp_path: Path, monkey
         return 1, "", f"unexpected: {argv}"
 
     u = SelfUpdater(Settings(), _store(tmp_path), http=FakeHttp({}), runner=runner, repo_dir=repo)
-    res = u.run(with_gflow=False, restart_mcp=True)
+    res = u.run(restart_mcp=True)
     assert res["result"] == "up-to-date"
     assert res["mcp_restarted"] is False
     assert not any(c[0] == "systemctl" for c in calls)
@@ -188,7 +185,7 @@ def test_run_uv_tool_uses_release_or_main_fallback(tmp_path: Path, monkeypatch) 
     http = FakeHttp({GITHUB_LATEST: FakeResp(404), GITHUB_MAIN_COMMIT: FakeResp(200, {"sha": "deadbeef1234"})})
     u = SelfUpdater(Settings(), _store(tmp_path), http=http, runner=runner,
                      repo_dir=tmp_path / "none", current_version="0.5.1")
-    res = u.run(with_gflow=False, restart_mcp=True)
+    res = u.run(restart_mcp=True)
     assert res["result"] == "updated"
     assert res["target"] == "main"
     assert res["mcp_restarted"] is False
@@ -206,9 +203,8 @@ def test_cli_update_check_json(monkeypatch) -> None:
             return {"result": "check", "mode": "editable-git", "update_available": False, "args": kw}
 
     monkeypatch.setattr("gemflow.self_update.SelfUpdater", FakeSelfUpdater)
-    res = CliRunner().invoke(cli.main, ["update", "--check", "--no-gflow", "--json"])
+    res = CliRunner().invoke(cli.main, ["update", "--check", "--json"])
     assert res.exit_code == 0, res.output
     data = json.loads(res.output)
     assert data["result"] == "check"
     assert data["args"]["check_only"] is True
-    assert data["args"]["with_gflow"] is False

@@ -1,20 +1,12 @@
 """Regression tests for the ten deferred minors (M1-M11)."""
 
-import fcntl
-import json
-import threading
-import time
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from tests.support import S
-from gemflow import paths, pricing
-from gemflow.config import Settings
-from gemflow.domain import (Blocked, Estimate, GenRequest, QuotaExhausted, Success, Transient, UiDrift)
-from gemflow.providers.flow import FlowProvider, classify
+from gemflow import pricing
+from gemflow.domain import (Estimate, GenRequest, QuotaExhausted, Success, Transient)
 from gemflow.router import Router
 from gemflow.store import Store
 from tests.fakes import FakeProvider
@@ -159,23 +151,6 @@ def test_m8_pacing_spans_processes(tmp_path):
     assert slept == [pytest.approx(7.0)]
 
 
-# M9 ---------------------------------------------------------------------------
-def test_m9_flow_failure_detail_keeps_charged():
-    d = json.dumps({"status": "fail", "error": {"type": "https://gflow-cli.dev/errors/rate-limit",
-                    "detail": "quota", "charged": "no", "exit_code": 40}})
-    out = classify(40, d)
-    assert isinstance(out, QuotaExhausted) and "charged: no" in out.detail
-
-
-def test_m9_flow_success_meta_records_charged(tmp_path):
-    (tmp_path / "v.mp4").write_bytes(b"x")
-    data = {"status": "ok", "command": "video t2v", "local_path": str(tmp_path / "v.mp4"),
-            "quoted_credits": 10, "charged": "yes", "request": {"model": "m"}}
-    run = lambda argv, env, t: (0, json.dumps(data), "")  # noqa: E731
-    out = FlowProvider(S(), runner=run).generate(GenRequest(kind="video", prompt="x"), "alice", tmp_path)
-    assert out.meta["charged"] == "yes" and out.meta["quoted_credits"] == 10
-
-
 # M10 --------------------------------------------------------------------------
 def test_m10_unknown_model_estimate_label():
     e = pricing.estimate("mystery-model", GenRequest(kind="music", prompt="x"))
@@ -183,24 +158,3 @@ def test_m10_unknown_model_estimate_label():
     assert Estimate(0.08, 0.08, "m").label() == "$0.08"
 
 
-# M11 --------------------------------------------------------------------------
-def test_m11_updater_defers_while_job_holds_gate(tmp_path):
-    from gemflow.gate import job_gate
-    from tests.test_updater import mk
-
-    u, *_ = mk(tmp_path)
-    with job_gate():
-        assert u.run()["result"] == "deferred"
-    assert u.run()["result"] == "updated"
-
-
-def test_m11_job_waits_for_updater_window(env, monkeypatch):
-    from gemflow import gate
-
-    r, store, provs, _ = env
-    r.settings.gate_wait_s = 0.3
-    with gate.update_window():
-        res = r.run(job(store))
-    assert res.status == "failed" and res.exit_code == 40 and "업데이트" in res.detail
-    assert provs["gemini_web"].calls == []
-    assert r.run(job(store, prompt="after")).status == "succeeded"

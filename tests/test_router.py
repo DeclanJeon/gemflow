@@ -3,8 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from tests.support import S
-from gemflow.config import Settings
-from gemflow.domain import (AuthRequired, Blocked, GenRequest, QuotaExhausted, Route, Transient,
+from gemflow.domain import (AuthRequired, Blocked, GenRequest, QuotaExhausted, Transient,
                             UiDrift)
 from gemflow.router import Router
 from gemflow.store import Store
@@ -277,10 +276,3 @@ def test_metered_unsupported_without_key(env):
     assert res.status == "held" and res.exit_code == 21 and "GEMINI_API_KEY" in res.detail
 
 
-def test_flow_drift_mentions_recent_gflow_update(env):
-    r, store, provs, clock = env
-    store.meta_set("gflow_updated_at", (clock.t - timedelta(hours=3)).isoformat())
-    store.meta_set("gflow_current", "0.112.0")
-    provs["flow"].outcomes = {"alice": [UiDrift("gflow 결과 해석 불가")]}
-    res = r.run(job(store, kind="video"))
-    assert res.exit_code == 23 and "gemflow updater rollback" in res.detail and "0.112.0" in res.detail
