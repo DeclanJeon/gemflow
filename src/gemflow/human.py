@@ -3,12 +3,12 @@
 Everything random goes through an injectable ``random.Random`` and every wait through an injectable ``sleep`` so the
 timing model can be unit-tested. The numbers are deliberately *human-scale* rather than "as fast as the page allows":
 
-* typing: ~150-260 ms per keystroke for Korean/mixed text (a casual 230-400 keystrokes/min typist), longer after
-  spaces and punctuation, an occasional 0.8-2.5 s "thinking" pause, long prompts are partly typed and partly pasted;
+* typing: ~110-190 ms per keystroke for Korean/mixed text (a practised 320-500 keystrokes/min typist), longer after
+  spaces and punctuation, an occasional 0.6-1.8 s "thinking" pause, long prompts are partly typed and partly pasted;
 * mouse: curved, eased paths with jitter and an occasional overshoot, a short hover before the click, a 40-130 ms
   press, click points scattered inside the element instead of its exact centre;
-* between UI steps: a log-normal "beat" (median ~1 s, rarely > 3 s) and longer dwell times where a person would read;
-* between generations: log-normal gap (median ~100 s, never < 45 s) that stretches a little with every submit made in
+* between UI steps: a log-normal "beat" (median ~0.7 s, rarely > 2.5 s) and longer dwell times where a person would read;
+* between generations: log-normal gap (median ~65 s, never < 30 s) that stretches a little with every submit made in
   the last hour, plus an hourly cap, so a batch never looks like a loop.
 """
 
@@ -35,13 +35,13 @@ def lognormal(rng: Rng, median: float, sigma: float, lo: float, hi: float) -> fl
 
 
 def beat(rng: Rng, scale: float = 1.0) -> float:
-    """Pause between two UI steps (look, decide, reach for the mouse): median ~1 s."""
-    return lognormal(rng, 1.0 * scale, 0.45, 0.35 * scale, 3.5 * scale)
+    """Pause between two UI steps (look, decide, reach for the mouse): median ~0.7 s."""
+    return lognormal(rng, 0.7 * scale, 0.45, 0.25 * scale, 2.5 * scale)
 
 
 def dwell(rng: Rng, lo: float, hi: float) -> float:
     """A reading/inspecting pause somewhere in [lo, hi], skewed towards the short end."""
-    return lo + (hi - lo) * rng.betavariate(1.6, 2.6)
+    return 0.75 * (lo + (hi - lo) * rng.betavariate(1.6, 2.6))
 
 
 def typing_delays(text: str, rng: Rng) -> list[float]:
@@ -49,17 +49,17 @@ def typing_delays(text: str, rng: Rng) -> list[float]:
     out: list[float] = []
     since_think = 0
     for i, ch in enumerate(text):
-        d = lognormal(rng, 0.17, 0.35, 0.06, 0.55)
+        d = lognormal(rng, 0.12, 0.35, 0.045, 0.4)
         prev = text[i - 1] if i else ""
         if prev == " ":
-            d += rng.uniform(0.03, 0.18)  # word boundary
+            d += rng.uniform(0.02, 0.12)  # word boundary
         if prev in ",.;:!?)\n":
-            d += rng.uniform(0.15, 0.7)  # clause boundary
+            d += rng.uniform(0.1, 0.5)  # clause boundary
         if ch.isupper() or ch.isdigit():
-            d += rng.uniform(0.02, 0.12)  # reach for shift / the number row
+            d += rng.uniform(0.02, 0.09)  # reach for shift / the number row
         since_think += 1
-        if since_think >= 8 and rng.random() < 0.035:
-            d += rng.uniform(0.8, 2.5)  # stops to think what to write next
+        if since_think >= 8 and rng.random() < 0.025:
+            d += rng.uniform(0.6, 1.8)  # stops to think what to write next
             since_think = 0
         out.append(d)
     return out
@@ -128,15 +128,15 @@ def click_point(box: dict, rng: Rng) -> tuple[float, float]:
 
 # ---- submit pacing (persisted across processes) ------------------------------------------------------------------
 
-MIN_GAP_S = 45.0
-MEDIAN_GAP_S = 100.0
-HOURLY_CAP = 18
+MIN_GAP_S = 30.0
+MEDIAN_GAP_S = 65.0
+HOURLY_CAP = 24
 
 
 def submit_gap(rng: Rng, recent_in_last_hour: int) -> float:
     """Seconds to leave between two generation submits. Grows ~4 % per submit already made in the last hour."""
     fatigue = 1.0 + 0.04 * max(0, recent_in_last_hour)
-    return lognormal(rng, MEDIAN_GAP_S * fatigue, 0.45, MIN_GAP_S, 420.0)
+    return lognormal(rng, MEDIAN_GAP_S * fatigue, 0.4, MIN_GAP_S, 300.0)
 
 
 def _pace_file(name: str) -> Path:
@@ -200,7 +200,7 @@ class Human:
     def move_to(self, x: float, y: float) -> None:
         for px, py in bezier_path(self.pos, (x, y), self.rng):
             self.page.mouse.move(px, py)
-            self.sleep(self.rng.uniform(0.004, 0.016))
+            self.sleep(self.rng.uniform(0.003, 0.011))
         self.pos = (x, y)
 
     def _box(self, locator) -> dict:
@@ -240,7 +240,7 @@ class Human:
         """Type into whatever has focus. Newlines become Shift+Enter (Enter would submit a chat composer)."""
         for mode, chunk in plan_chunks(text, self.rng):
             if mode == "paste":
-                self.sleep(self.rng.uniform(0.5, 1.6))  # reach for the clipboard
+                self.sleep(self.rng.uniform(0.4, 1.1))  # reach for the clipboard
                 self.page.keyboard.insert_text(chunk)
                 self.sleep(self.rng.uniform(0.3, 0.9))
                 continue

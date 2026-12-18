@@ -426,7 +426,7 @@ class FlowWebProvider:
         quiet = 0
         last_wander = time.monotonic()
         while time.monotonic() < deadline:
-            h.sleep(self.rng.uniform(3.0, 6.0))
+            h.sleep(self.rng.uniform(2.0, 4.0))
             if "accounts.google.com" in page.url:
                 return AuthRequired("세션 만료")
             if st := self._overlay_state(page):

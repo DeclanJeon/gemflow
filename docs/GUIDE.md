@@ -1,14 +1,14 @@
-# gemflow 사용 가이드 (v0.3)
+# gemflow 사용 가이드 (v0.8)
 
-처음 설치부터 이미지·영상·음악, 레이어 분리, NotebookLM, 패럴랙스 사이트, 에이전트(MCP) 연결, 문제 해결까지 한 문서로 정리했습니다.
-개요와 구조는 [README](../README.md), 변경 내역은 [CHANGELOG](../CHANGELOG.md)를 보세요.
+처음 설치부터 이미지·영상·음악, Flow·Gemini 에이전트 동작 방식, NotebookLM, 에이전트(MCP) 연결, 문제 해결까지 한 문서로 정리했습니다.
+개요와 구조는 [README](../README.md), 변경 내역은 [CHANGELOG](../CHANGELOG.md), 화면 정찰 기록은 [Flow](flow-web-recon.md) · [Gemini](gemini-web-recon.md)를 보세요.
 
 ## 목차
 1. [준비](#1-준비)
 2. [이미지](#2-이미지)
 3. [영상](#3-영상)
 4. [음악](#4-음악)
-5. [이미지 레이어 분리 (Image Extract)](#5-이미지-레이어-분리-image-extract)
+5. [Flow·Gemini 에이전트 동작과 사람 속도](#5-flowgemini-에이전트-동작과-사람-속도)
 6. [NotebookLM으로 만들기](#6-notebooklm으로-만들기)
 7. [패럴랙스 사이트](#7-패럴랙스-사이트)
 8. [캠페인·랜딩·eval](#8-캠페인랜딩eval)
@@ -21,63 +21,53 @@
 
 ## 1. 준비
 
-필요한 것: Python 3.12+, [uv](https://docs.astral.sh/uv/), 시스템 Chrome, Gemini/Flow 구독이 있는 Google 계정.
-NotebookLM 기능(`make`)에는 `nlm`, 흑백 만화 변환에는 `pdftoppm`이 추가로 필요합니다.
+필요한 것: Python 3.12+, [uv](https://docs.astral.sh/uv/), 시스템 Chrome, Gemini·Flow를 쓸 수 있는 Google 계정. gflow는 **필요 없습니다.**
 
 ```bash
-uv tool install git+https://github.com/DeclanJeon/gemflow     # gflow도 함께 설치됨
-
-gemflow auth flow --account main      # Flow 로그인 (브라우저 창에서 Google 로그인)
-gemflow auth import --account main    # 그 세션을 Gemini 웹 프로필로 복사 (음악 폴백용)
+uv tool install git+https://github.com/DeclanJeon/gemflow
+gemflow auth login --account main     # Chrome 창에서 Google 로그인 (Flow·Gemini 에이전트 공용 프로필)
 gemflow doctor                        # 점검 (한도·비용을 쓰지 않음)
 ```
 
-| 선택 도구 | 설치 | 용도 |
+| 선택 도구 | 설치 | 쓰는 곳 |
 |---|---|---|
 | `nlm` (NotebookLM) | `uv tool install notebooklm-mcp-cli` → `nlm login` | `gemflow make` |
-| `pdftoppm` (poppler) | `sudo apt install poppler-utils` | 흑백 만화 PDF 변환 |
+| `pdftoppm` | `sudo apt install poppler-utils` | 만화 흑백 PDF 변환 |
+| Flow Music 로그인 | `gemflow auth login --account main --surface flow_music` | 음악 보조 경로 |
 
 - 계정 이름은 아무거나 쓸 수 있고, **먼저 등록한 계정이 우선순위가 높습니다.** `gemflow accounts list`로 확인합니다.
-- 결과 파일은 `~/gemflow-output/<종류>/<날짜>/`에 저장되고, 파일마다 `.json` 사이드카(프롬프트·경로·비용·모델·`media_ids`)가 붙습니다.
+- 결과 파일은 `~/gemflow-output/<종류>/<날짜>/`에 저장되고, 파일마다 `.json` 사이드카(프롬프트·경로·비용·모델)가 붙습니다.
 
-> **한 줄 요약**: 이미지는 **Gemini 웹 우선 → Flow(gflow)**, 영상은 **flow.google.com/Flow(gflow) 우선**, 음악은 Flow Music → Gemini 웹. 한도가 소진되면 이미지·영상만 **승인 후** 유료 API로 넘어갑니다.
+> **한 줄 요약**: 이미지·영상은 **Flow(flow.google.com) 우선 → Gemini 에이전트(gemini.google.com/agent)**, 음악은 Gemini 에이전트 → Flow Music. 한도가 소진되면 이미지·영상만 **승인 후** 유료 API로 이어서 만듭니다.
 
 ---
 
 ## 2. 이미지
 
-기본은 **Gemini 웹(gemini.google.com) 우선**입니다. 한 장씩 생성하거나 한 번에 여러 장 생성할 때도 Gemini 웹을 먼저 시도하고, 실패·소진·미지원이면 Flow로 내려갑니다. Flow에서 만들 때의 기본 모델은 **Nano Banana 3**입니다. `--model`/`--pro`/`--thinking`/`--transparent`·`--project`·`--character`·Flow 미디어 UUID 참조처럼 Gemini 웹이 지원하지 않는 옵션은 처음부터 Flow로 갑니다.
+기본은 **Flow 우선**입니다. Flow가 막히거나(비정상 활동·화면 변경·로그인·시간당 상한) 지원하지 않는 요청이면 Gemini 에이전트로 넘어갑니다. Flow의 기본 모델은 **Nano Banana 3**입니다.
 
 ```bash
 gemflow image "노란 고무 오리, 스튜디오 조명" --aspect 1:1
-gemflow image "비 오는 골목" --aspect 16:9 -n 4                   # 한 번에 4장
-gemflow image "같은 인물을 정장으로" --ref face.png --ref ref2.png # 참조 이미지 (nano3는 최대 14장)
-gemflow image "벚꽃 아래의 @미아" --project <프로젝트ID> --character <캐릭터ID>
+gemflow image "비 오는 골목" --aspect 16:9 -n 4                    # 한 번에 4장
+gemflow image "같은 인물을 정장으로" --ref face.png --ref ref2.png  # 참조 이미지(로컬 파일)
+gemflow image "도시 야경" --model nano-pro                          # 모델 지정 (Flow)
+gemflow image "정밀한 제품 사진" --thinking high                    # Nano Banana 3 생각 수준
 ```
 
 | 옵션 | 설명 |
 |---|---|
-| `--aspect` | `9:16` `16:9` `1:1` `4:3` `3:4` (gflow가 받는 5종) |
-| `-n` | 한 번에 1~4장 |
-| `--ref` | 로컬 파일 또는 Flow 미디어 UUID. 모델별 상한(nano3 14, nano2 10, lite 3) |
-| `--thinking low\|medium\|high` | Nano Banana 생각 수준. 글자·복잡한 구도는 `high` |
-| `--transparent` | 투명 배경 PNG(RGBA). 생성 후 **알파를 검사**하고, 투명 영역이 2% 미만이면 실패 처리 |
-| `--project` / `--character` | 같은 Flow 프로젝트·저장 캐릭터로 시리즈 일관성 유지 |
-| `--model` | `nano3`(기본) `nano2` `nano-pro`(12/22 지원 중단 예정, 경고 표시) 등 |
-| `--via api` | 구독을 건너뛰고 유료 API로 (그래도 승인은 받음) |
+| `--aspect` | Flow: `8:1` `4:1` `21:9` `16:9` `3:2` `4:3` `5:4` `1:8` `1:4` `9:16` `2:3` `3:4` `4:5` `1:1` |
+| `-n` | 1~4장 |
+| `--ref` | **로컬 파일**(여러 번 가능). 복사해서 붙여넣는 방식으로 첨부됩니다(§5) |
+| `--model` | `nano3`(기본) `nano-pro` `nano2` `nano2-lite` 또는 드롭다운 이름. Gemini 에이전트는 미지원 |
+| `--thinking` | `low` `medium` `high` (Nano Banana 3·2.1만) |
+| `--pro` | `--model nano-pro`와 같음(Nano Banana Pro는 12월 22일 지원 중단 예정) |
+| `--via` | `flow` `gemini_web` `api`로 경로 고정 |
 
-### 투명 배경 이미지
-```bash
-gemflow image "빨간 사과 한 개" --transparent --aspect 1:1
-```
-Nano Banana 3은 프롬프트만으로 **진짜 알파 채널**을 만듭니다(실측: 2048², 투명 영역 60~96%). 결과 사이드카의 `meta.alpha`에 투명 비율이 기록됩니다.
-스티커·로고·합성용 소재에 적합합니다.
-
-### 업스케일
-```bash
-gemflow upscale <media_id> --scale 2k        # 4k는 Flow Ultra 요금제만
-```
-`media_id`는 생성 결과 파일 옆 `.json`의 `meta.media_ids`에 있습니다. Flow가 만든 이미지만 가능합니다.
+- 해상도(1K/2K)는 설정 `flow_image_resolution`(기본 `2K`, Nano Banana 3만)으로 정합니다.
+- 이 계정에서 Flow 이미지 생성 크레딧은 0이었습니다. 생성 전에 팝오버에 뜨는 견적을 읽어 `flow_max_credits`를 넘으면 실행하지 않습니다.
+- 투명 배경(`--transparent`)·프로젝트 지정·저장 캐릭터·Flow 미디어 UUID 참조는 지원하지 않습니다.
+- Gemini 에이전트로 받은 이미지는 JPEG입니다.
 
 ---
 
@@ -85,14 +75,20 @@ gemflow upscale <media_id> --scale 2k        # 4k는 Flow Ultra 요금제만
 
 ```bash
 gemflow video "파도치는 해변 드론샷" --aspect 16:9 --duration 8
-gemflow video "카메라가 천천히 다가간다" --initial-frame first.png        # 시작 프레임 (i2v)
-gemflow video "두 인물이 걷는다" --ref a.png --ref b.png                    # 참조 이미지 (r2v, 모델별 최대 3~7장)
-gemflow video "..." --model veo-lite                                       # 모델 지정 (omni-1.2-flash가 기본)
+gemflow video "카메라가 천천히 다가간다" --initial-frame first.png        # 시작 프레임 (/animate)
+gemflow video "두 인물이 걷는다" --ref a.png --ref b.png                    # 참조 이미지(소재)
+gemflow video "..." --model veo-lite --duration 4                         # 모델 지정
 ```
 
-- 영상은 Flow 크레딧을 씁니다. `--max-credits` 상한(설정 `flow_max_credits`, 기본 100)이 항상 걸립니다.
-- `--initial-frame`과 `--ref`는 함께 쓸 수 없습니다.
-- 클립을 합치려면 `gemflow compose a.mp4 b.mp4 --music bgm.mp3 --out-file final.mp4`(Flow 크레딧 0).
+| 모델 | 길이 | 해상도 | 크레딧(참고) |
+|---|---|---|---|
+| **Omni 1.2 Flash**(기본, `omni`) | 3~15초 | 360p / 720p(`flow_video_resolution`) | 3초 9 · 7초 21 · 15초 60 |
+| Veo 3.1 Lite(`veo-lite`) | 4 / 6 / 8초 | — | 4초 5 |
+
+- 비율은 `16:9` `9:16`. `-n`은 이미지와 같이 1~4개.
+- 영상은 Flow 크레딧을 씁니다. 설정 `flow_max_credits`(기본 100)를 넘는 견적이면 실행하지 않습니다.
+- 영상이 오래 걸려 시간 초과로 끝나면 **다음 경로로 다시 제출하지 않습니다**(이중 과금 방지). Flow 프로젝트 화면에서 결과를 확인하세요.
+- Gemini 에이전트 경로는 길이를 10·15초만 지원하고 `--model`은 지원하지 않습니다.
 
 ---
 
@@ -101,34 +97,38 @@ gemflow video "..." --model veo-lite                                       # 모
 ```bash
 gemflow music "비 오는 밤의 로파이 피아노" --clip
 ```
-Flow Music에서 먼저 만들고, 크레딧이 없으면 Gemini 웹으로 내려갑니다. A/B 결과가 나오면 둘 다 저장합니다. 음악에는 유료 API 폴백이 없습니다.
+
+**Gemini 에이전트에서 먼저 만들고**, 안 되면 Flow Music으로 내려갑니다. 음악에는 유료 API 폴백이 없습니다. 결과는 MP3(`오디오만`)로 받습니다. Flow Music 고급 작업(스템 분리·템플릿 뮤직비디오)은 §8을 보세요.
 
 ---
 
-## 5. 이미지 레이어 분리 (Image Extract)
+## 5. Flow·Gemini 에이전트 동작과 사람 속도
 
-한 장의 이미지를 **배경판 + 투명 레이어**로 나눕니다. Flow의 Nano Banana 3 도구 "Image Extract"와 같은 기능입니다.
+### Flow가 하는 일
+gemflow는 Playwright(시스템 Chrome)로 `flow.google.com`을 직접 조작합니다. 같은 Chrome 프로필을 Gemini와 공유하므로 로그인은 한 번이면 됩니다.
 
-```bash
-gemflow extract poster.png                                   # Flow가 알아서 나눔
-gemflow extract poster.png --layers 4                        # 레이어 4장(배경 포함)
-gemflow extract poster.png --prompt "하늘, 산, 집, 사람으로 나눠줘"
-gemflow extract <Flow 미디어 UUID> --json                    # Flow에 이미 있는 이미지
-```
+1. 재사용 프로젝트를 엽니다(`~/.local/state/gemflow/flow-project-<계정>.txt`, 없으면 `gemflow`라는 이름으로 한 번 만듭니다).
+2. 작성기에 `/`를 입력해 **직접 생성 명령**을 고릅니다: `/image` · `/video` · `/animate`(시작 프레임). 에이전트 채팅을 건너뛰는 경로입니다.
+3. 설정 팝오버에서 비율·모델·길이·해상도·개수를 맞추고 **크레딧 견적**을 읽습니다.
+4. 참조 파일을 **복사해서 붙여넣습니다**(아래).
+5. 프롬프트를 입력하고 생성 화살표를 누른 뒤, 새 타일이 완성되면 타일의 `다운로드`로 저장합니다.
 
-결과 폴더 `~/gemflow-output/extract/<날짜>/<이름>_<시각>/`:
+### 파일 업로드·참조 = 복사·붙여넣기
+`--ref` · `--initial-frame`의 로컬 파일은 파일 선택창 대신 **붙여넣기**로 올립니다. 파일을 읽어 작성기에 `paste` 이벤트로 전달하면 Flow가 프로젝트 미디어로 업로드하고 참조(소재)로 붙입니다. Gemini 에이전트도 같은 방식이며(첨부 칩이 안 생기면 파일 선택창으로 대체), `/animate`에서는 첫 붙여넣기가 `시작` 슬롯입니다.
 
-| 파일 | 내용 |
+### 사람처럼 움직이는 속도 (`gemflow/human.py`)
+| 영역 | 동작 |
 |---|---|
-| `00_background.png` | 불투명한 배경판 |
-| `01_layer.png` … | 같은 캔버스 크기의 투명 PNG(뒤→앞). 순서대로 겹치면 원본이 됩니다 |
-| `preview.png` | 레이어를 겹친 결과 |
-| `layers.json` | 레이어별 미디어 ID·투명도 검사, 워크플로 ID, 소요 시간 |
+| 마우스 | 곡선 경로 · 느린 출발/도착 · 약간의 떨림 · 가끔 지나쳤다 돌아옴 · 클릭 전 호버 · 클릭 지점 분산 |
+| 타이핑 | 글자당 중앙값 ~0.12초(분당 약 120~480타), 공백·문장 부호 뒤에 더 쉼, 가끔 0.6~1.8초 멈춤. 줄바꿈은 Shift+Enter, 160자 넘는 프롬프트는 일부를 붙여넣기 |
+| 단계 사이 | 중앙값 ~0.7초(거의 2.5초 미만), 결과 확인은 1~3.5초, 기다리는 동안 마우스를 슬쩍 움직이고 가끔 스크롤 |
+| 제출 간격 | 중앙값 ~65초, **최소 30초**, 지난 1시간 제출이 많을수록 길어짐(1건당 약 +4%). 프로세스가 달라도 공유 |
+| 시간당 상한 | `flow_max_per_hour`(기본 24). 넘으면 Flow를 건너뛰고 Gemini 에이전트로 이동 |
 
-- 1~2분 걸립니다. 실행하는 동안 Chrome 창이 열렸다 닫힙니다.
-- **gflow 프로필**의 Chrome을 쓰고 gflow와 같은 프로필 잠금을 공유합니다. 같은 프로필로 다른 Flow 작업이 도는 중이면 "gflow가 같은 프로필을 사용 중"이라고 알려 주니 끝난 뒤 다시 실행하세요.
-- 이 계정에서 Flow → 도구 → 템플릿에 **Image Extract**가 보여야 합니다. 안 보이면 Flow 페이지를 새로고침하거나 계정에 아직 열리지 않은 것입니다.
-- 활용: 레이어를 편집 툴로 가져가 개별 수정, 패럴랙스·모션 소재, 합성.
+Flow 한 건은 보통 이미지 1~2분, 영상 1.5~3분입니다. 더 느리게 하려면 `flow_max_per_hour`를 낮추세요. 속도 모델은 `tests/test_human.py`로 검증합니다.
+
+### Gemini 에이전트가 하는 일
+`gemini.google.com/agent`는 **계속 이어지는 하나의 스레드**입니다. 업로드 및 도구 메뉴와 모델 모드가 없어서 "이미지를 생성해줘 …"처럼 평문으로 요청하고, 요청 전후의 결과 카드 수를 비교해 새 결과만 받습니다. 이전 방식(새 채팅 + 도구 메뉴)은 설정 `gemini_web_surface = "chat"`으로 쓸 수 있습니다.
 
 ---
 
@@ -181,7 +181,9 @@ gemflow studio resume <job>                             # 이어서 (이미 만�
 
 ## 7. 패럴랙스 사이트
 
-스크롤에 따라 배경·중경·전경이 다른 속도로 움직이는 2.5D 사이트를 만듭니다. Flow의 Nano Banana 3 **투명 레이어**를 쓰므로 API 키도 비용 승인도 필요 없습니다.
+스크롤에 따라 배경·중경·전경이 다른 속도로 움직이는 2.5D 사이트를 만듭니다. 중경·전경은 **투명 PNG**가 필요합니다.
+
+> ⚠️ **현재 제한**: 기본 경로(Flow 웹·Gemini 에이전트)는 투명 배경 PNG를 돌려주지 않아서 `parallax build`는 "지원되지 않음"으로 끝납니다. 투명 레이어를 주는 생성기가 다시 생기기 전까지 `plan`·`--dry-run`만 쓸 수 있습니다.
 
 ```bash
 gemflow parallax plan "제주 새벽 숲길" --scenes 5 --out spec.json    # 1) 장면 스펙 초안
@@ -219,10 +221,10 @@ python3 -m http.server -d ./site 8124                                # 5) 미리
 | `position` | 문구 위치 `left` `right` `center` `bottom` |
 | `id` | 영문·숫자·`_`·`-`만(파일 이름이 됨) |
 
-생성 횟수 = 장면 수 + `mid`가 있는 장면 수 + `near`가 있는 장면 수. 각 호출 사이에 30~60초 간격을 둡니다(연속 제출이 Flow의 "비정상 활동" 거절을 부릅니다). 5장면×3층이면 15회라 20분 안팎 걸립니다.
+생성 횟수 = 장면 수 + `mid`가 있는 장면 수 + `near`가 있는 장면 수. 호출 사이에는 사람 속도 간격(§5)이 들어갑니다. 5장면×3층이면 15회입니다.
 
 - 투명 레이어는 **투명 영역 25% 이상**이어야 통과합니다. 못 미치면 `--retries`(기본 2)만큼 다시 만듭니다.
-- Flow가 거절하면 종료 코드 10으로 멈추고, 같은 명령을 다시 실행하면 **만든 레이어는 건너뛰고** 이어갑니다.
+- 생성기가 거절하면 종료 코드 10으로 멈추고, 같은 명령을 다시 실행하면 **만든 레이어는 건너뛰고** 이어갑니다.
 - 결과: `index.html`, `assets/*.webp`, `spec.json`, `build-report.json`(알파 통계), `progress.json`.
 - 시스템에서 "동작 줄이기"가 켜져 있으면 움직이지 않고 정적으로 표시됩니다(접근성).
 
@@ -337,7 +339,7 @@ gemflow music-video <song-url-or-uuid> "Simple" --execute --out ./video
 에이전트 세션마다 서버 프로세스가 하나씩 생깁니다.
 
 ### 방법 B — 시스템에 1개만 띄우기 (HTTP, 권장)
-세션이 많을 때 메모리와 프로필 충돌을 줄입니다. 작업·패럴랙스 빌드·Flow 제출 간격이 한 프로세스에서 공유되고, 세션을 닫아도 진행 중인 작업이 끊기지 않습니다.
+세션이 많을 때 메모리와 프로필 충돌을 줄입니다. 작업·패럴랙스 빌드·제출 간격이 한 프로세스에서 공유되고, 세션을 닫아도 진행 중인 작업이 끊기지 않습니다.
 
 ```ini
 # ~/.config/systemd/user/mcp-gemflow.service
@@ -358,18 +360,16 @@ WantedBy=default.target
 systemctl --user daemon-reload && systemctl --user enable --now mcp-gemflow
 ```
 ```json
-"gemflow": { "url": "http://127.0.0.1:18792/mcp", "timeout": 300 },
-"gflow":   { "url": "http://127.0.0.1:18792/gflow/mcp", "timeout": 1800 }
+"gemflow": { "url": "http://127.0.0.1:18792/mcp", "timeout": 300 }
 ```
 - 루프백 주소에만 바인딩하고 Host/Origin 검사(DNS 리바인딩 방지)를 합니다. 외부 주소(`--host 0.0.0.0`)는 거부됩니다.
-- `/gflow/mcp`는 gflow MCP 프로세스 **하나**를 모든 세션이 공유합니다(도구 35개, 이름 그대로). 끄려면 `--no-gflow`.
+- 같은 Chrome 프로필을 쓰는 생성 작업은 프로필 잠금 때문에 순서대로 실행됩니다(최대 10분 대기). Flow는 사람 속도 대기가 있어 `running`+`job_id`로 돌아오는 경우가 많으니 `gemflow_job`으로 확인하세요.
 - 코드를 업데이트한 뒤에는 `systemctl --user restart mcp-gemflow`.
 
 ### 제공 도구
 | 도구 | 기능 |
 |---|---|
-| `gemflow_music` `gemflow_image` `gemflow_video` | 생성 (최대 150초 기다린 뒤 `running`+`job_id`) |
-| `gemflow_image_upscale` `gemflow_image_extract` | 업스케일, 레이어 분리 |
+| `gemflow_music` `gemflow_image` `gemflow_video` | 생성 (최대 150초 기다린 뒤 `running`+`job_id`). `via`: `flow` `gemini_web` `flow_music` `api` |
 | `gemflow_make` `gemflow_studio_job` `gemflow_studio_list` | NotebookLM (`make` 후 `studio_job`으로 이어서 확인) |
 | `gemflow_parallax_plan` `gemflow_parallax_build` `gemflow_parallax_status` | 패럴랙스 (빌드는 백그라운드, `status`로 진행 확인) |
 | `gemflow_approve` | **사용자 동의를 받은 뒤에만** 호출 (유료 API 1회) |
@@ -383,19 +383,19 @@ systemctl --user daemon-reload && systemctl --user enable --now mcp-gemflow
 
 | 키 | 기본값 | 설명 |
 |---|---|---|
-| `[order]` | image = `["gemini_web","flow"]`, video = `["flow"]`, music = `["flow_music","gemini_web"]` | 종류별 시도 순서(공급자 우선) |
+| `[order]` | image = `["flow","gemini_web"]`, video = `["flow","gemini_web"]`, music = `["gemini_web","flow_music"]` | 종류별 시도 순서(공급자 우선) |
 | `[metered]` | image/video = `"aistudio"` | 구독 소진 시 승인 후 쓰는 API |
-| `flow_image_model` | `"nano3"` | `"latest"`면 gflow 카탈로그의 최신 모델 |
-| `flow_video_model` | `"omni-1.2-flash"` | 영상 모델(고정) |
-| `flow_max_credits` | `100` | 영상 1건 크레딧 상한 |
-| `flow_submit_gap_s` | `[30, 60]` | 같은 계정 Flow 제출 사이 최소 간격(초) |
-| `flow_headed_retry` | `true` | 이미지가 화면 선택자 오류면 보이는 브라우저로 1회 재시도 |
-| `flow_image_extract_tool` | Image Extract 템플릿 ID | 도구 ID가 바뀌면 지정 |
-| `flow_tools_project` | `""` | 도구를 열 Flow 프로젝트(비우면 첫 프로젝트) |
+| `gemini_web_surface` | `"agent"` | `"agent"`=gemini.google.com/agent, `"chat"`=새 채팅(도구 메뉴) |
+| `gemini_web_mode` | `"자동 모드"` | chat 표면에서만: 생성 전 모델 모드 고정(`""`이면 그대로) |
+| `flow_image_model` | `"Nano Banana 3"` | 별칭 `nano3` `nano-pro` `nano2` `nano2-lite` 또는 드롭다운 이름 |
+| `flow_image_resolution` | `"2K"` | `1K`\|`2K` (Nano Banana 3만) |
+| `flow_video_model` | `"Omni 1.2 Flash"` | 별칭 `omni` `veo-lite` 또는 드롭다운 이름 |
+| `flow_video_resolution` | `"720p"` | `360p`\|`720p` (Omni만) |
+| `flow_max_credits` | `100` | 생성 1건 크레딧 견적 상한(넘으면 실행 안 함) |
+| `flow_max_per_hour` | `24` | 시간당 Flow 제출 자체 상한(넘으면 Gemini 에이전트로) |
+| `submit_jitter_s` | `[5, 15]` | Gemini 에이전트 제출 사이 간격(초) |
 | `output_dir` | `~/gemflow-output` | 결과 폴더 |
 | `approval_ttl_s` | `900` | API 승인 유효 시간 |
-| `gate_wait_s` | `900` | gflow 업데이트 중 작업이 기다리는 시간 |
-| `gflow_bin` | `""` | 다른 gflow를 쓰려면 경로 |
 
 환경변수: `GEMFLOW_HOME`(모든 경로를 한 폴더 아래로), `GEMINI_API_KEY`(승인 후 API 폴백에만 필요).
 
@@ -404,18 +404,20 @@ systemctl --user daemon-reload && systemctl --user enable --now mcp-gemflow
 ## 11. 문제 해결
 
 ### 종료 코드
-`0` 성공 · `2` 사용법 · `3` 로그인 필요 · `4` 진행 중 · `10` Flow 거절(대기) · `20` 승인 필요 · `21` 모든 경로 소진/보류 · `23` 화면·계약 변경 · `30` 콘텐츠 거절 · `40` 일시 오류
+`0` 성공 · `2` 사용법 · `3` 로그인 필요 · `4` 진행 중 · `10` 생성기 거절(대기) · `20` 승인 필요 · `21` 모든 경로 소진/보류 · `23` 화면·계약 변경 · `30` 콘텐츠 거절 · `40` 일시 오류
 
 | 증상 | 원인과 해결 |
 |---|---|
-| 종료 코드 10, "비정상 활동으로 거절" | Flow의 일시적 속도 제한입니다(과금 없음). **수십 분~몇 시간 기다린 뒤** `gemflow retry <job>`. 그동안 연속 제출은 피하세요. 계정 차단으로 저장되지 않으니 다음 작업은 그대로 시도합니다. |
-| `ProfileLockedError` / "gflow가 같은 프로필을 사용 중" | 다른 gflow·extract·MCP 작업이 같은 Flow 프로필을 쓰는 중입니다. 끝난 뒤 다시 실행하세요. |
-| 이미지 `ui-selector-drift` | Flow 화면 변경. 보이는 브라우저로 1회 자동 재시도합니다. 계속되면 `gemflow updater run`으로 gflow 새 버전을 확인하세요. |
+| 종료 코드 10, "비정상 활동으로 거절" | Flow·Gemini의 일시적 속도 제한입니다(과금 없음). **수십 분~몇 시간 기다린 뒤** `gemflow retry <job>`. 그동안 연속 제출은 피하세요. 계정 차단으로 저장되지 않으니 다음 작업은 그대로 시도합니다. |
+| "Gemini 웹 프로필 'main' 사용 중" | 다른 gemflow 작업이 같은 Chrome 프로필을 쓰는 중입니다. 최대 10분 기다리며 줄을 서고, 끝난 뒤 다시 실행하세요. |
+| Flow `UiDrift` ("슬래시 명령 메뉴가 열리지 않음", "입력창을 찾지 못함" 등) | Flow 화면 변경입니다. Gemini 에이전트로 자동 폴백됩니다. 계속되면 `providers/flow_web/selectors.toml`을 고치세요. 시간 초과·제출 미접수 때는 `~/.local/state/gemflow/flow-debug/`에 스크린샷이 남습니다. |
+| "Flow 시간당 자체 제한 도달" | `flow_max_per_hour`에 도달해 Gemini 에이전트로 넘어간 것입니다. 정상 동작입니다. |
+| "Flow 크레딧 N개가 한도 초과" | 견적이 `flow_max_credits`를 넘었습니다. 길이·모델을 줄이거나 설정을 올리세요. |
+| 영상이 시간 초과(종료 코드 40) | 생성이 계속 진행 중일 수 있어 재제출하지 않습니다. Flow 프로젝트 화면에서 결과를 확인하세요. |
 | `--transparent`인데 "알파가 없거나 투명 영역이 부족" | 모델이 배경을 넣었습니다. 다시 시도하거나 프롬프트에 "isolated subject, no background"를 더 분명히 쓰세요. |
 | `gemflow make`: "nlm 없음" | `uv tool install notebooklm-mcp-cli` → `nlm login` |
 | 만화 흑백 변환 실패 | `sudo apt install poppler-utils`. 설치 전에는 컬러 원본만 저장됩니다. |
 | NotebookLM "사용량 소진" | 표시된 시각 이후 `gemflow studio resume <job>` |
-| `extract`: Image Extract를 열지 못함 | Flow → 도구 → 템플릿에서 도구가 보이는지 확인(계정별 순차 제공). 로그인이 풀렸다면 `gemflow auth flow --account <이름>`. |
 | MCP 도구가 안 보임 | 공용 서버를 재시작(`systemctl --user restart mcp-gemflow`)하고 에이전트 세션을 새로 여세요. |
 | `GEMINI_API_KEY 없음` (routes) | 구독 소진 시 API 폴백만 막힌 것입니다. 구독 경로는 영향이 없습니다. |
 
@@ -424,7 +426,7 @@ systemctl --user daemon-reload && systemctl --user enable --now mcp-gemflow
 gemflow doctor                  # 설치·계정·도구(nlm, pdftoppm) 점검, 한도 사용 없음
 gemflow routes                  # 종류별 시도 순서와 지금 불가한 경로
 gemflow quota                   # 한도 소진된 경로
-gemflow usage --days 7          # 최근 사용량(구독 건수·Flow 크레딧·API 비용)
+gemflow usage --days 7          # 최근 사용량(구독 건수·API 비용)
 gemflow jobs ; gemflow show <id>
 ```
 
@@ -432,12 +434,14 @@ gemflow jobs ; gemflow show <id>
 
 ## 12. 자주 묻는 질문
 
-**Q. API 키가 꼭 필요한가요?** 아니요. 이미지·영상·음악·레이어 분리·NotebookLM·패럴랙스 모두 구독(Flow/Gemini/NotebookLM)만으로 동작합니다. 키는 구독 한도가 소진됐을 때 *승인 후* 이어서 만드는 폴백에만 쓰입니다.
+**Q. API 키가 꼭 필요한가요?** 아니요. 이미지·영상·음악·NotebookLM 모두 구독(Flow/Gemini/NotebookLM)만으로 동작합니다. 키는 구독 한도가 소진됐을 때 *승인 후* 이어서 만드는 폴백에만 쓰입니다.
 
-**Q. 이미지가 가끔 거절되는데 계정이 막힌 건가요?** 아닙니다. 짧은 간격의 연속 제출에서 나오는 일시적 제한이고, 시간이 지나면 풀립니다. gemflow는 더 이상 이를 계정 차단으로 저장하지 않습니다.
+**Q. gflow는 설치해야 하나요?** 아니요. 0.7.0부터 gflow-cli에 의존하지 않고, 0.8.0부터 flow.google.com을 gemflow가 직접 조작합니다.
 
-**Q. Flow 화면의 14종 비율과 1K/2K 선택은요?** gflow 명령이 아직 5종 비율만 받고 해상도 옵션이 없어서 gemflow도 그만큼만 지원합니다. 해상도는 `gemflow upscale`로 올립니다.
+**Q. 이미지가 가끔 거절되는데 계정이 막힌 건가요?** 아닙니다. 짧은 간격의 연속 제출에서 나오는 일시적 제한이고, 시간이 지나면 풀립니다. gemflow는 이를 계정 차단으로 저장하지 않고 그 경로만 실패시킨 뒤 다음 경로로 넘어갑니다. 다만 Google 서비스를 자동화하므로 계정 위험이 0은 아닙니다. 중요한 계정은 `flow_max_per_hour`를 낮추고 일괄 작업은 피하세요.
 
-**Q. 패럴랙스 레이어를 한 장에서 나눌 수 있나요?** 장면 한 장을 만든 뒤 `gemflow extract`로 분리하면 됩니다. `parallax build`는 현재 배경판+투명 중경·전경을 각각 생성하는 방식입니다.
+**Q. 너무 느린데 더 빠르게 못 하나요?** 사람 속도는 계정 보호용입니다. 입력·대기 타이밍은 `gemflow/human.py` 상수(`MEDIAN_GAP_S`, `MIN_GAP_S`, 타이핑 중앙값)로 조절합니다. 제출 간격을 크게 줄이면 거절 위험이 커집니다.
 
-**Q. 결과가 어디에 저장되나요?** `~/gemflow-output/<image|video|music|studio|extract|upscale>/<날짜>/`. 상태 DB는 `~/.local/state/gemflow/gemflow.db`.
+**Q. 투명 배경이나 업스케일, 레이어 분리는요?** Flow 웹 경로에서는 지원하지 않습니다(예전 gflow 기능). 필요하면 Flow 사이트의 "도구"(Image Extract 등)를 직접 쓰세요.
+
+**Q. 결과가 어디에 저장되나요?** `~/gemflow-output/<image|video|music|studio>/<날짜>/`. 상태 DB는 `~/.local/state/gemflow/gemflow.db`.

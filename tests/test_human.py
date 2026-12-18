@@ -16,14 +16,14 @@ def test_typing_is_human_speed_and_irregular():
     d = human.typing_delays(text, rng())
     assert len(d) == len(text)
     cps = len(text) / sum(d)
-    assert 1.5 < cps < 6.5  # ~90-390 keystrokes/min: neither robotic-fast nor stalled
-    assert min(d) >= 0.06 and statistics.pstdev(d) > 0.05  # never a constant interval
-    assert max(d) > 0.4  # word/clause boundaries stretch some gaps
+    assert 2.0 < cps < 8.0  # ~120-480 keystrokes/min: neither robotic-fast nor stalled
+    assert min(d) >= 0.045 and statistics.pstdev(d) > 0.05  # never a constant interval
+    assert max(d) > 0.3  # word/clause boundaries stretch some gaps
 
 
 def test_typing_has_occasional_thinking_pauses():
     d = human.typing_delays("가나다라마바사 " * 60, rng(3))
-    assert any(x > 0.8 for x in d)
+    assert any(x > 0.6 for x in d)
 
 
 def test_short_prompts_are_typed_long_ones_partly_pasted():
@@ -64,17 +64,17 @@ def test_click_points_scatter_inside_the_box_not_at_the_centre():
     assert any(abs(x - 160) > 8 for x, _ in pts)
 
 
-def test_beats_are_around_a_second_and_bounded():
+def test_beats_are_under_a_second_and_bounded():
     xs = [human.beat(rng(i)) for i in range(200)]
-    assert 0.6 < statistics.median(xs) < 1.5
-    assert min(xs) >= 0.35 and max(xs) <= 3.5
+    assert 0.45 < statistics.median(xs) < 1.1
+    assert min(xs) >= 0.25 and max(xs) <= 2.5
 
 
 def test_submit_gap_never_below_floor_and_grows_with_load():
     calm = [human.submit_gap(rng(i), 0) for i in range(200)]
     busy = [human.submit_gap(rng(i), 15) for i in range(200)]
     assert min(calm) >= human.MIN_GAP_S
-    assert 70 < statistics.median(calm) < 150
+    assert 45 < statistics.median(calm) < 100
     assert statistics.median(busy) > statistics.median(calm)
 
 

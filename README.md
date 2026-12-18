@@ -9,7 +9,7 @@
   <img alt="Google Flow" src="https://img.shields.io/badge/Google%20Flow-browser%20driven-ff8a3d">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-stdio%20%7C%20http-7c5cff">
   <img alt="platform" src="https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black">
-  <img alt="status" src="https://img.shields.io/badge/status-v0.8.0-d946ef">
+  <img alt="status" src="https://img.shields.io/badge/status-v0.8.1-d946ef">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-3fb950">
 </p>
 
@@ -38,7 +38,8 @@
 
 | 버전 | 내용 |
 |---|---|
-| **0.8.0** | **flow.google.com을 gflow 없이 직접 조작**(`providers/flow_web/`). 이미지·영상은 **Flow 우선 → 막히면 Gemini 에이전트 → (승인 후) API**. 사람 같은 입력 속도(`gemflow/human.py`), 로컬 파일은 **복사해서 붙여넣기**로 첨부 |
+| **0.8.1** | 사람 속도 약 30% 단축(타이핑·단계 대기·제출 간격), `GUIDE.md` 전면 갱신 |
+| 0.8.0 | **flow.google.com을 gflow 없이 직접 조작**(`providers/flow_web/`). 이미지·영상은 **Flow 우선 → 막히면 Gemini 에이전트 → (승인 후) API**. 사람 같은 입력 속도(`gemflow/human.py`), 로컬 파일은 **복사해서 붙여넣기**로 첨부 |
 | **0.7.0** | gflow-cli · `/gflow/mcp` · gflow 업데이터 제거. Gemini 웹 기본 표면을 **에이전트(`gemini.google.com/agent`)** 로 변경 |
 | 0.6.x 이전 | Flow Music 고급 작업, Pomelli·Stitch, campaign/site/eval, NotebookLM `make`, 패럴랙스 등 (아래 명령어 참고) |
 
@@ -58,7 +59,7 @@
 | 🧭 **캠페인·랜딩 pipeline** | `gemflow campaign`이 이미지·영상·음악 에셋 묶음을, `gemflow site`가 정적 랜딩페이지를 spec 기반으로 만듭니다. `plan`/`--dry-run`은 생성하지 않습니다. |
 | 🧪 **eval + opt-in judge** | `gemflow eval`은 deterministic 검사가 기본이고, `--judge`를 명시할 때만 Gemini multimodal judge를 호출합니다. |
 | 🎛️ **Flow Music 고급 작업** | `music-stems --execute`와 template 기반 `music-video --execute`는 계약 통과 시 실제 실행합니다. `edit`/`cover`/`extend`는 fail-closed입니다. |
-| 🧑 **사람 같은 속도** | 곡선 마우스, 불규칙한 타이핑, 단계 사이 대기, 제출 간격(중앙값 ~100초)과 시간당 상한. |
+| 🧑 **사람 같은 속도** | 곡선 마우스, 불규칙한 타이핑, 단계 사이 대기, 제출 간격(중앙값 ~65초)과 시간당 상한. |
 | 🛡️ **비용 승인 게이트** | 유료 API 호출은 **요청 1건당 승인 1건, 호출 1회**입니다. 비대화형이면 호출하지 않고 승인 요청만 냅니다. |
 | 👥 **여러 계정, 우선순위 순서** | 등록한 계정의 구독 경로를 첫 계정부터 모두 쓴 뒤 다음 계정으로 넘어갑니다. |
 | 🔌 **CLI + MCP** | 사람은 `gemflow`로, 에이전트는 MCP 도구로 씁니다. 세션이 많으면 HTTP **중앙 서버 1개**로 운영합니다. |
@@ -169,13 +170,13 @@ gemflow는 gflow 없이 `flow.google.com`을 **Playwright(시스템 Chrome)** �
 | 영역 | 동작 |
 |---|---|
 | 마우스 | 곡선(3차 베지어) · 느리게 출발해 빠르게 가고 천천히 도착 · 약간의 떨림 · 먼 거리는 가끔 지나쳤다 돌아옴 · 클릭 전 호버 · 40~130ms 누름 · 클릭 지점이 버튼 중앙이 아니라 안쪽에 분산 |
-| 타이핑 | 글자당 약 0.06~0.55초(중앙값 ~0.17초, 분당 약 90~390타) · 공백·쉼표·마침표 뒤에 더 쉼 · 가끔 0.8~2.5초 "생각" 멈춤 · 줄바꿈은 Shift+Enter · 160자를 넘는 프롬프트는 앞부분만 치고 나머지는 1~3번에 나눠 **붙여넣기** |
-| 단계 사이 | 로그정규 대기(중앙값 ~1초, 거의 3.5초 미만) · 결과를 확인하는 구간은 1.5~4.5초 · 기다리는 동안 마우스를 슬쩍 움직이고 가끔 스크롤 |
-| 제출 간격 | 중앙값 ~100초, **최소 45초**, 지난 1시간 제출이 많을수록 길어짐(제출 1건당 약 +4%) — 프로세스가 달라도 파일로 공유 |
-| 시간당 상한 | `flow_max_per_hour`(기본 18건) 도달 시 Flow 경로를 건너뛰고 Gemini 에이전트로 넘어감 |
+| 타이핑 | 글자당 약 0.045~0.4초(중앙값 ~0.12초, 분당 약 120~480타) · 공백·쉼표·마침표 뒤에 더 쉼 · 가끔 0.6~1.8초 "생각" 멈춤 · 줄바꿈은 Shift+Enter · 160자를 넘는 프롬프트는 앞부분만 치고 나머지는 1~3번에 나눠 **붙여넣기** |
+| 단계 사이 | 로그정규 대기(중앙값 ~0.7초, 거의 2.5초 미만) · 결과를 확인하는 구간은 1~3.5초 · 기다리는 동안 마우스를 슬쩍 움직이고 가끔 스크롤 |
+| 제출 간격 | 중앙값 ~65초, **최소 30초**, 지난 1시간 제출이 많을수록 길어짐(제출 1건당 약 +4%) — 프로세스가 달라도 파일로 공유 |
+| 시간당 상한 | `flow_max_per_hour`(기본 24건) 도달 시 Flow 경로를 건너뛰고 Gemini 에이전트로 넘어감 |
 | 실패 후 | 거절·차단 뒤에는 같은 경로로 연속 제출하지 않고 다음 경로로 이동 |
 
-그래서 Flow 한 건은 보통 이미지 1.5~2.5분, 영상 2~4분(생성 시간 + 사람 속도 대기)입니다. 빠른 일괄 처리용 도구가 아닙니다. 타이밍 모델은 `tests/test_human.py`로 검증합니다.
+그래서 Flow 한 건은 보통 이미지 1~2분, 영상 1.5~3분(생성 시간 + 사람 속도 대기)입니다. 더 느리게 하려면 `flow_max_per_hour`를 낮추세요. 빠른 일괄 처리용 도구가 아닙니다. 타이밍 모델은 `tests/test_human.py`로 검증합니다.
 
 ## 🛡️ 비용 승인
 
