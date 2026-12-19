@@ -49,6 +49,7 @@ def test_spec_integrity_and_dynamic_account_resolution():
     assert "required_account" not in meta
     assert "disallowed_accounts" not in meta
     assert meta["account_resolution"]["strategy"] == "dynamic"
+    assert meta["project_isolation"]["anchor_file"] == ".flow-project.json"
 
 
 def test_validate_spec_cli():
@@ -57,6 +58,7 @@ def test_validate_spec_cli():
     payload = json.loads(res.stdout)
     assert payload["valid"] is True
     assert payload["strategy"] == "dynamic"
+    assert payload["has_project_isolation"] is True
 
 
 def test_auto_resolves_account_from_accounts_toml(tmp_path: Path):
@@ -67,6 +69,7 @@ def test_auto_resolves_account_from_accounts_toml(tmp_path: Path):
     assert d["account"] == "alice"
     assert d["account_source"] == "accounts.toml"
     assert d["lock_file"].endswith("gemini-alice.lock")
+    assert d["project_key"] == "default"
 
 
 def test_unregistered_account_is_blocked_unless_explicitly_allowed(tmp_path: Path):
@@ -121,12 +124,63 @@ def test_missing_accounts_toml_and_no_override_returns_needs_account(tmp_path: P
     assert d["status"] == "needs_account"
 
 
+def test_project_isolation_requires_named_project_for_preprod_series_multishot(tmp_path: Path):
+    home = _make_gemflow_home(tmp_path, accounts=["alice"])
+    empty_ws = tmp_path / "empty_ws"
+    empty_ws.mkdir()
+
+    for flags in (
+        ["--scope", "preprod_to_prod", "--needs-images", "--needs-video"],
+        ["--task", "image", "--preprod"],
+        ["--task", "image", "--series"],
+        ["--task", "video", "--multi-shot"],
+    ):
+        res = run_cli(*flags, "--workspace", str(empty_ws), "--json", gemflow_home=home)
+        assert res.returncode != 0
+        assert json.loads(res.stdout)["status"] == "needs_project"
+
+    # Explicit 'default' is blocked for isolated workloads unless allowed
+    blk = run_cli("--task", "image", "--preprod", "--project", "default", "--workspace", str(empty_ws), "--json", gemflow_home=home)
+    assert blk.returncode != 0
+    assert json.loads(blk.stdout)["status"] == "blocked"
+
+
+def test_init_bind_and_anchor_project_resolution_end_to_end(tmp_path: Path):
+    home = _make_gemflow_home(tmp_path, accounts=["alice"])
+    ws = tmp_path / "works" / "drama-s1"
+    nested = ws / "ep01"
+    nested.mkdir(parents=True)
+
+    init_res = run_cli("--init-project", "drama-s1", "--workspace", str(ws), "--json", gemflow_home=home)
+    assert init_res.returncode == 0, init_res.stderr
+    assert (ws / ".flow-project.json").is_file()
+
+    uid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    bind_res = run_cli("--bind-project", "drama-s1", "--project-id", uid, "--workspace", str(ws), "--json", gemflow_home=home)
+    assert bind_res.returncode == 0, bind_res.stderr
+    assert json.loads((ws / ".flow-project.json").read_text(encoding="utf-8"))["flow_project_id"] == uid
+
+    # Running from nested directory auto-picks anchor project + UUID!
+    routed = run_cli("--scope", "preprod_to_prod", "--needs-images", "--needs-video", "--workspace", str(nested), "--json", gemflow_home=home)
+    assert routed.returncode == 0, routed.stderr
+    d = json.loads(routed.stdout)
+    assert d["project_key"] == "drama-s1"
+    assert d["project_source"] == "anchor:.flow-project.json"
+    assert d["flow_project_id"] == uid
+    assert d["recommended_url"] == f"https://flow.google.com/project/{uid}"
+
+    listed = run_cli("--list-projects", "--json", gemflow_home=home)
+    assert listed.returncode == 0, listed.stderr
+    assert json.loads(listed.stdout)["projects"]["drama-s1"]["id"] == uid
+
+
 def test_preprod_to_prod_routes_both_images_and_videos_to_flow_agent(tmp_path: Path):
     home = _make_gemflow_home(tmp_path, accounts=["alice"])
-    res = run_cli("--scope", "preprod_to_prod", "--needs-images", "--needs-video", "--json", gemflow_home=home)
+    res = run_cli("--scope", "preprod_to_prod", "--needs-images", "--needs-video", "--project", "proj-1", "--json", gemflow_home=home)
     assert res.returncode == 0, res.stderr
     d = json.loads(res.stdout)
     assert d["account"] == "alice"
+    assert d["project_key"] == "proj-1"
     assert d["image_surface"] == "flow_agent"
     assert d["video_surface"] == "flow_agent"
     assert d["agent_mode"] == "표준"
@@ -136,8 +190,8 @@ def test_preprod_to_prod_routes_both_images_and_videos_to_flow_agent(tmp_path: P
 def test_preprod_to_prod_with_narration_or_long_duration_uses_deep_thinking_and_audio_warning(tmp_path: Path):
     home = _make_gemflow_home(tmp_path, accounts=["alice"])
     res = run_cli(
-        "--scope", "preprod_to_prod", "--needs-images", "--needs-video", "--narration", "--duration", "45", "--json",
-        gemflow_home=home,
+        "--scope", "preprod_to_prod", "--needs-images", "--needs-video", "--narration", "--duration", "45",
+        "--project", "proj-2", "--json", gemflow_home=home,
     )
     assert res.returncode == 0, res.stderr
     d = json.loads(res.stdout)
@@ -159,7 +213,8 @@ def test_default_video_routes_to_flow_agent(tmp_path: Path):
 @pytest.mark.parametrize("flag", ["--multi-shot", "--narration", "--research", "--duration 30"])
 def test_complex_video_selects_deep_thinking(tmp_path: Path, flag: str):
     home = _make_gemflow_home(tmp_path, accounts=["alice"])
-    res = run_cli("--task", "video", *flag.split(), "--json", gemflow_home=home)
+    extra = ["--project", "proj-c"] if flag == "--multi-shot" else []
+    res = run_cli("--task", "video", *flag.split(), *extra, "--json", gemflow_home=home)
     assert res.returncode == 0, res.stderr
     d = json.loads(res.stdout)
     assert d["primary_surface"] == "flow_agent"
@@ -183,20 +238,22 @@ def test_exact_start_end_frame_or_direct_override_routes_to_flow_direct(tmp_path
 
 def test_preprod_image_only_without_video_routes_to_flow_agent(tmp_path: Path):
     home = _make_gemflow_home(tmp_path, accounts=["alice"])
-    res = run_cli("--task", "image", "--preprod", "--json", gemflow_home=home)
+    res = run_cli("--task", "image", "--preprod", "--project", "img-preprod", "--json", gemflow_home=home)
     assert res.returncode == 0, res.stderr
     d = json.loads(res.stdout)
     assert d["primary_surface"] == "flow_agent"
+    assert d["project_key"] == "img-preprod"
     assert d["agent_mode"] == "표준"
     assert "project_memory_setup" in d["recommended_steps"]
 
 
 def test_series_image_routes_to_flow_agent(tmp_path: Path):
     home = _make_gemflow_home(tmp_path, accounts=["alice"])
-    res = run_cli("--task", "image", "--series", "--json", gemflow_home=home)
+    res = run_cli("--task", "image", "--series", "--project", "series-x", "--json", gemflow_home=home)
     assert res.returncode == 0, res.stderr
     d = json.loads(res.stdout)
     assert d["primary_surface"] == "flow_agent"
+    assert d["project_key"] == "series-x"
     assert "project_memory_setup" in d["recommended_steps"]
 
 

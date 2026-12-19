@@ -57,6 +57,8 @@ class GeminiWebProvider:
                 return f"Gemini 웹 이미지 참조는 로컬 파일만 가능: {missing[0]}"
         if req.kind == "video" and req.model:
             return "Gemini 웹은 영상 모델 직접 선택을 지원하지 않음"
+        if req.kind == "video" and req.project:
+            return "Gemini 웹 영상은 --project 격리를 지원하지 않음"
         if req.kind == "music" and req.model:
             return "Gemini 웹은 음악 모델 직접 선택을 지원하지 않음"
         if req.kind == "video" and req.duration is not None and str(req.duration) not in config()["video_ui"]["durations"]:

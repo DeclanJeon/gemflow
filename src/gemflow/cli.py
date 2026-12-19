@@ -204,12 +204,13 @@ def music_video(target, instruction, account, execute, out_dir, as_json):
 @click.option("--pro", is_flag=True, help="Nano Banana Pro (Flow/API 경로)")
 @click.option("--model", default=None, help="모델 지정: Flow nano3|nano-pro|nano2|nano2-lite (Gemini 웹은 미지원)")
 @click.option("--thinking", type=click.Choice(["low", "medium", "high"]), default=None, help="Nano Banana 생각 수준 (Flow)")
+@click.option("--project", default=None, help="Flow 프로젝트 키 또는 UUID (다른 프로젝트와 격리)")
 @common
-def image(prompt, refs, aspect, count, pro, model, thinking, via, account, as_json):
+def image(prompt, refs, aspect, count, pro, model, thinking, project, via, account, as_json):
     """이미지 생성 (gemini.google.com 에이전트 → 필요 시 Flow 보조)."""
     _check_refs(refs)
     _run(GenRequest(kind="image", prompt=prompt, refs=tuple(refs), aspect=aspect, count=count, pro=pro,
-                    model=model, thinking=thinking),
+                    model=model, thinking=thinking, project=project),
          via, account, as_json)
 
 
@@ -221,19 +222,27 @@ def image(prompt, refs, aspect, count, pro, model, thinking, via, account, as_js
 @click.option("--aspect", type=click.Choice(["9:16", "16:9"]), default=None)
 @click.option("--duration", type=click.IntRange(3, 15), default=None)
 @click.option("--model", default=None, help="모델 지정: Flow omni|veo-lite (Gemini 웹은 미지원)")
+@click.option("--project", default=None, help="Flow 프로젝트 키 또는 UUID (미지정 시 cwd의 .flow-project.json 또는 default)")
 @common
-def video(prompt, frame, refs, aspect, duration, model, via, account, as_json):
+def video(prompt, frame, refs, aspect, duration, model, project, via, account, as_json):
     """영상 생성."""
     if frame and refs:
         raise click.UsageError("--initial-frame 과 --ref 는 동시에 사용할 수 없음")
+    if not project:
+        from gemflow import flow_projects
+
+        key, _ap, _ad = flow_projects.resolve_project(None)
+        if key != flow_projects.DEFAULT_KEY:
+            project = key
     if refs:
         req = GenRequest(kind="video", prompt=prompt, refs=tuple(refs), aspect=aspect, duration=duration,
-                         model=model, ref_mode="r2v")
+                         model=model, ref_mode="r2v", project=project)
     elif frame:
         req = GenRequest(kind="video", prompt=prompt, refs=(frame,), aspect=aspect, duration=duration,
-                         model=model, ref_mode="initial_frame")
+                         model=model, ref_mode="initial_frame", project=project)
     else:
-        req = GenRequest(kind="video", prompt=prompt, refs=(), aspect=aspect, duration=duration, model=model)
+        req = GenRequest(kind="video", prompt=prompt, refs=(), aspect=aspect, duration=duration,
+                         model=model, project=project)
     _run(req, via, account, as_json)
 
 

@@ -17,7 +17,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from gemflow import human, paths
+from gemflow import flow_projects, human, paths
 from gemflow.config import Settings
 from gemflow.domain import (
     AuthRequired,
@@ -74,7 +74,7 @@ def resolve_model(kind: str, req_model: str | None, pro: bool, settings: Setting
 
 
 def project_file(account: str) -> Path:
-    return paths.ensure(paths.state_dir()) / f"flow-project-{account}.txt"
+    return flow_projects.legacy_project_file(account)
 
 
 class FlowWebProvider:
@@ -93,9 +93,14 @@ class FlowWebProvider:
         cfg = config()
         if req.kind not in ("image", "video"):
             return "Flow는 음악을 만들지 않음"
-        if (bad := [n for n, on in (("--transparent", req.transparent), ("--project", req.project),
+        if (bad := [n for n, on in (("--transparent", req.transparent),
                                     ("--character", req.characters)) if on]):
             return f"Flow 웹 경로는 이 옵션을 지원하지 않음: {', '.join(bad)}"
+        if req.project:
+            try:
+                flow_projects.normalize_project_key(req.project)
+            except ValueError as e:
+                return str(e)
         if missing := [r for r in req.refs if not Path(r).is_file()]:
             return f"Flow 참조는 로컬 파일만 가능: {missing[0]}"
         label = resolve_model(req.kind, req.model, req.pro, self.settings)
@@ -153,15 +158,22 @@ class FlowWebProvider:
             try:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
                 h = human.Human(page, self.rng, self.sleep)
-                if (st := self._open_project(page, h, account)) is not None:
+                if (st := self._open_project(page, h, account, req_project=req.project)) is not None:
                     return st
                 return self._generate_in_page(page, h, req, account, out_dir, pace_name, ui)
             finally:
                 ctx.close()
 
-    def _open_project(self, page, h: human.Human, account: str) -> Outcome | None:
+    def _open_project(self, page, h: human.Human, account: str, req_project: str | None = None) -> Outcome | None:
         ui = config()["ui"]
-        pid = project_file(account).read_text().strip() if project_file(account).is_file() else ""
+        project_key, anchor_path, anchor_data = flow_projects.resolve_project(req_project)
+        entry = flow_projects.get_project_entry(account, project_key, anchor_data)
+        pid = entry["id"] if entry else ""
+        expected_title = ui["project_title"] if project_key == flow_projects.DEFAULT_KEY else (
+            (entry or {}).get("title") or project_key
+        )
+        explicit_uuid = flow_projects.is_uuid(project_key)
+
         page.goto(ui["project_url"].format(id=pid) if pid else ui["home"], wait_until="domcontentloaded", timeout=60_000)
         h.dwell(2.5, 6.0)  # the page renders, the user looks at it
         if "accounts.google.com" in page.url:
@@ -170,7 +182,12 @@ class FlowWebProvider:
             return st
         self._dismiss_overlays(page, h)
         if pid and f"/project/{pid}" in page.url and self._composer(page).count():
+            if not explicit_uuid and project_key != flow_projects.DEFAULT_KEY:
+                if err := self._verify_project_title(page, expected_title, project_key):
+                    return err
             return None
+        if explicit_uuid:
+            return UiDrift(f"지정한 Flow 프로젝트 UUID를 열지 못함: {pid}")
         # no reusable project (first run, deleted, or the page did not load it): make one
         if "/project/" not in page.url:
             page.goto(ui["home"], wait_until="domcontentloaded", timeout=60_000)
@@ -189,26 +206,54 @@ class FlowWebProvider:
         except Exception:  # noqa: BLE001
             return UiDrift("Flow 새 프로젝트가 열리지 않음")
         pid = re.search(r"/project/([0-9a-f-]{20,})", page.url).group(1)
-        project_file(account).write_text(pid)
+        renamed = self._rename_project(page, h, expected_title)
+        saved_title = expected_title
+        if not renamed:
+            observed = self._read_project_title(page)
+            if observed:
+                saved_title = observed
+        flow_projects.record_project(account, project_key, pid, title=saved_title, anchor_path=anchor_path)
         h.dwell(2.0, 4.5)
-        self._rename_project(page, h)
         page.goto(ui["project_url"].format(id=pid), wait_until="domcontentloaded", timeout=60_000)  # media view
         h.dwell(2.0, 4.5)
         self._dismiss_overlays(page, h)
-        return None if self._composer(page).count() else UiDrift("Flow 프로젝트에서 입력창을 찾지 못함")
+        if not self._composer(page).count():
+            return UiDrift("Flow 프로젝트에서 입력창을 찾지 못함")
+        return None
 
-    def _rename_project(self, page, h: human.Human) -> None:
+    def _read_project_title(self, page) -> str:
+        ui = config()["ui"]
+        title_loc = page.locator(ui["project_title_input"]).locator("visible=true")
+        if not title_loc.count():
+            return ""
+        try:
+            return (title_loc.first.input_value() or "").strip()
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def _verify_project_title(self, page, expected_title: str, project_key: str) -> Outcome | None:
+        actual = self._read_project_title(page)
+        if not actual:
+            return None
+        allowed = {expected_title.strip().lower(), project_key.strip().lower()}
+        if actual.lower() not in allowed:
+            return UiDrift(f"Flow 프로젝트 불일치: 기대 '{expected_title}', 실제 '{actual}'")
+        return None
+
+    def _rename_project(self, page, h: human.Human, target_title: str | None = None) -> bool:
         ui = config()["ui"]
         title = page.locator(ui["project_title_input"]).locator("visible=true")
         try:
             if title.count():
                 h.click(title.first)
                 page.keyboard.press("Control+A")
-                h.type_text(ui["project_title"])
+                h.type_text(target_title or ui["project_title"])
                 h.press("Enter")
                 h.beat()
+                return True
         except Exception:  # noqa: BLE001 - a cosmetic step: never fail a generation over the project name
             pass
+        return False
 
     @staticmethod
     def _body(page) -> str:

@@ -46,8 +46,10 @@ class GenRequest:
             raise ValueError(f"{self.kind} 비율 미지원: {self.aspect} (가능: {', '.join(sorted(allowed[self.kind]))})")
         if self.aspect and self.kind == "music":
             raise ValueError("음악에는 aspect 없음")
-        if (self.thinking or self.project or self.characters or self.transparent) and self.kind != "image":
-            raise ValueError("thinking/project/characters/transparent는 image에서만 지원")
+        if (self.thinking or self.characters or self.transparent) and self.kind != "image":
+            raise ValueError("thinking/characters/transparent는 image에서만 지원")
+        if self.project and self.kind == "music":
+            raise ValueError("음악에는 project 없음")
 
     def to_json(self) -> str:
         d = asdict(self)

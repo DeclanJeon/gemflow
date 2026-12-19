@@ -127,28 +127,30 @@ async def gemflow_music_video(target: str, instruction: str, account: str | None
     return _run_music_op("music_video", target, instruction=instruction, account=account, execute=execute, out_dir=out_dir)
 
 
-@server.tool(description="이미지 생성 (gemini.google.com 에이전트 우선 → 필요 시 flow.google.com 보조 → 소진 시 승인 후 Nano Banana API). refs는 로컬 파일 경로(복사·붙여넣기로 첨부). " + APPROVAL_RULE)
+@server.tool(description="이미지 생성 (gemini.google.com 에이전트 우선 → 필요 시 flow.google.com 보조 → 소진 시 승인 후 Nano Banana API). refs는 로컬 파일 경로(복사·붙여넣기로 첨부). project 지정 시 해당 Flow 프로젝트로 격리. " + APPROVAL_RULE)
 async def gemflow_image(prompt: str, refs: list[str] | None = None, aspect: str | None = None, count: int = 1,
                         pro: bool = False, model: str | None = None,
-                        thinking: Literal["low", "medium", "high"] | None = None, via: Via = None,
+                        thinking: Literal["low", "medium", "high"] | None = None,
+                        project: str | None = None, via: Via = None,
                         account: str | None = None) -> str:
     return await _submit(GenRequest(kind="image", prompt=prompt, refs=tuple(refs or ()), aspect=aspect,
-                                    count=count, pro=pro, model=model, thinking=thinking), via, account)
+                                    count=count, pro=pro, model=model, thinking=thinking, project=project), via, account)
 
 
-@server.tool(description="영상 생성 (flow.google.com 우선 → 막히면 gemini.google.com 에이전트 → 소진 시 승인 후 Omni API). " + APPROVAL_RULE)
+@server.tool(description="영상 생성 (flow.google.com 우선 → 막히면 gemini.google.com 에이전트 → 소진 시 승인 후 Omni API). project 지정 시 해당 Flow 프로젝트로 격리. " + APPROVAL_RULE)
 async def gemflow_video(prompt: str, initial_frame: str | None = None, refs: list[str] | None = None,
                         aspect: str | None = None, duration: int | None = None,
-                        via: Via = None, account: str | None = None) -> str:
+                        project: str | None = None, via: Via = None, account: str | None = None) -> str:
     if initial_frame and refs:
         return json.dumps({"status": "error", "detail": "initial_frame과 refs는 동시에 사용할 수 없음"}, ensure_ascii=False)
     if refs:
-        req = GenRequest(kind="video", prompt=prompt, refs=tuple(refs), aspect=aspect, duration=duration, ref_mode="r2v")
+        req = GenRequest(kind="video", prompt=prompt, refs=tuple(refs), aspect=aspect, duration=duration,
+                         ref_mode="r2v", project=project)
     elif initial_frame:
         req = GenRequest(kind="video", prompt=prompt, refs=(initial_frame,), aspect=aspect, duration=duration,
-                         ref_mode="initial_frame")
+                         ref_mode="initial_frame", project=project)
     else:
-        req = GenRequest(kind="video", prompt=prompt, refs=(), aspect=aspect, duration=duration)
+        req = GenRequest(kind="video", prompt=prompt, refs=(), aspect=aspect, duration=duration, project=project)
     return await _submit(req, via, account)
 
 

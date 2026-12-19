@@ -5,7 +5,7 @@
 
 ---
 
-## Playbook 0: 계정·로컬 오버라이드 설정 (선택)
+## Playbook 0: 계정·프로젝트 격리 설정
 
 특정 계정을 기본값으로 쓰거나 구독이 만료된 프로필을 로컬에서만 차단하려면 `~/.config/gemflow/flow-agent.local.json`에 둔다(스킬 저장소 밖, 개인 환경 전용):
 
@@ -17,6 +17,12 @@
   ]
 }
 ```
+
+### 다른 프로젝트와 섞이지 않게 격리하기
+Flow의 **메모리**와 **`@` 미디어 라이브러리**는 프로젝트 단위다. 작품/시리즈마다 전용 프로젝트를 분리한다:
+1. 작업 폴더 루트에 앵커 생성: `python3 scripts/route_flow_request.py --init-project my-series --workspace . --json` (`.flow-project.json` 생성).
+2. Flow에서 새 프로젝트를 만든 뒤 UUID를 레지스트리에 바인딩: `python3 scripts/route_flow_request.py --bind-project my-series --project-id <UUID> --workspace . --json` (`~/.local/state/gemflow/flow-projects-{account}.json` + `.flow-project.json` 동기화).
+3. `gemflow image --project my-series ...` / `gemflow video --project my-series ...`처럼 프로젝트 키를 고정한다(지정 시 `gemini_web` 공유 스레드 폴백이 차단된다).
 
 ---
 
