@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCAN = ["src", "docs", "scripts", "tests", "README.md", "pyproject.toml"]
+SCAN = ["src", "docs", "scripts", "skills", "tests", "README.md", "pyproject.toml"]
 SKIP = {"test_no_personal_data.py", "uv.lock"}
 TEXT = {".py", ".md", ".toml", ".txt", ".json", ".svg", ".html", ""}
 FORBIDDEN = [

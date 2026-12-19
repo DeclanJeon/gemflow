@@ -1,0 +1,356 @@
+{
+  "schema_version": "1.1.0",
+  "meta": {
+    "name": "google-flow-agent-spec",
+    "verified_date": "2026-12-19",
+    "locale": "ko-KR",
+    "plan": "Google AI Ultra",
+    "account_resolution": {
+      "strategy": "dynamic",
+      "precedence": [
+        "cli:--account",
+        "env:FLOW_AGENT_ACCOUNT",
+        "env:GEMFLOW_ACCOUNT",
+        "local_config:~/.config/gemflow/flow-agent.local.json#default_account",
+        "gemflow_registry:~/.config/gemflow/accounts.toml#accounts[0]"
+      ],
+      "registry_path": "~/.config/gemflow/accounts.toml",
+      "local_override_path": "~/.config/gemflow/flow-agent.local.json",
+      "require_registered_when_registry_present": true,
+      "subscription_requirement": "Active Google AI Ultra (or Flow Agent-enabled) subscription"
+    },
+    "url_templates": {
+      "home": "https://flow.google.com/",
+      "project_media": "https://flow.google.com/project/{project_id}",
+      "project_chat_new": "https://flow.google.com/project/{project_id}/chat/new",
+      "project_chat_session": "https://flow.google.com/project/{project_id}/chat/{chat_id}",
+      "project_tools": "https://flow.google.com/project/{project_id}/tools"
+    },
+    "browser_lock": {
+      "lock_file": "~/.local/state/gemflow/locks/gemini-{account}.lock",
+      "rule": "동일 프로필 Chrome은 한 번에 한 프로세스만 사용. 실행 중인 Chrome을 pkill로 강제 종료하지 말 것."
+    }
+  },
+  "surfaces_and_modes": {
+    "flow_agent_standard": {
+      "surface": "flow_agent",
+      "ui_label": "표준",
+      "model_backing": "Gemini Hydrogen",
+      "quota_window": "plan_daily",
+      "best_for": [
+        "빠른 단일/소수 영상 생성",
+        "브레인스토밍 및 프롬프트 다듬기",
+        "일상적인 애셋 수정 및 정리"
+      ],
+      "verification": "verified_live"
+    },
+    "flow_agent_deep_thinking": {
+      "surface": "flow_agent",
+      "ui_label": "심층적 사고",
+      "model_backing": "Gemini Neon",
+      "quota_window": "6h_rolling_percent",
+      "max_video_seconds": 60,
+      "best_for": [
+        "멀티샷 일관성 영상(최대 60초)",
+        "스토리보드·샷리스트·내레이션·Lyria BGM 동기화",
+        "코드/모션그래픽(애니메이션 로고·키네틱 텍스트)",
+        "웹·지도 리서치 기반 기획"
+      ],
+      "verification": "verified_live_ui_and_docs"
+    },
+    "flow_direct": {
+      "surface": "flow_direct",
+      "commands": ["/image", "/video", "/animate"],
+      "description": "작성기에 '/' 입력 시 '직접 생성 · 에이전트 건너뛰기'. 에이전트 프롬프트 재작성 없이 모델·비율·슬라이더를 직접 고정할 때만 사용.",
+      "best_for": [
+        "정확한 시작/종료 프레임 보간(/animate)",
+        "Veo 3.1 Lite(4/6/8초) 또는 Omni(3~15초 슬라이더) 정확한 초/모델 고정",
+        "제출 전 팝오버 크레딧 견적 사전 검증이 필수인 단발 생성",
+        "--model / --pro / --thinking 전용 옵션을 지정한 단발 이미지"
+      ],
+      "verification": "verified_live"
+    },
+    "gemini_web_agent": {
+      "surface": "gemini_web",
+      "url": "https://gemini.google.com/agent",
+      "best_for": [
+        "영상 파이프라인과 무관한 단독 스틸 이미지(gemflow image 기본)",
+        "단독 음악/BGM 초안(gemflow music 기본)"
+      ],
+      "verification": "verified_live"
+    },
+    "flow_music": {
+      "surface": "flow_music",
+      "best_for": [
+        "gemini_web 음악 실패 시 보조 경로",
+        "스템 분리(music-stems) 및 템플릿 뮤직비디오(music-video)"
+      ],
+      "verification": "verified_live"
+    }
+  },
+  "settings_contract": {
+    "general": {
+      "tab_label": "일반",
+      "controls": {
+        "use_new_flow_agent": {
+          "aria_label": "새 Flow 에이전트 사용",
+          "role": "switch",
+          "required_for_agent": true,
+          "observed_default": true
+        },
+        "play_sound_on_hover": {
+          "aria_label": "마우스 오버 시 사운드 재생",
+          "role": "switch",
+          "observed_default": false
+        },
+        "show_card_details": {
+          "aria_label": "카드 세부정보 표시",
+          "role": "switch",
+          "observed_default": false
+        },
+        "return_silent_videos": {
+          "aria_label": "무음 동영상 반환",
+          "role": "switch",
+          "observed_default": true,
+          "pitfall": "true이면 대사·내레이션·SFX·BGM이 포함된 영상도 무음으로 반환될 수 있음. 오디오가 필요한 영상 제작 전 반드시 false 확인/전환 필요."
+        },
+        "clear_prompt_on_submit": {
+          "aria_label": "제출 시 프롬프트 지우기",
+          "role": "switch",
+          "observed_default": true
+        },
+        "show_watermark": {
+          "aria_label": "워터마크 표시",
+          "role": "switch",
+          "observed_default": false
+        },
+        "improve_flow": {
+          "aria_label": "Flow 개선에 참여",
+          "role": "switch",
+          "observed_default": true
+        }
+      },
+      "actions": ["프로젝트 다운로드", "프로젝트 삭제"]
+    },
+    "agent": {
+      "tab_label": "에이전트",
+      "confirm_before_generating": {
+        "section_label": "생성하기 전에 확인",
+        "options": {
+          "always": {
+            "label": "항상",
+            "tooltip": "에이전트가 미디어를 생성하기 전에 확인을 요청합니다.",
+            "observed_default": true
+          },
+          "never": {
+            "label": "안 함",
+            "tooltip": "에이전트가 미디어를 생성하고 자동으로 크레딧을 사용합니다.",
+            "observed_default": false
+          }
+        },
+        "recommended_policy": "기본은 '항상'을 유지해 대량 크레딧 소진을 방지하고, 배치 자동화가 명시적으로 승인된 경우에만 '안 함' 검토."
+      },
+      "image_defaults": {
+        "models": [
+          "Nano Banana 3",
+          "Nano Banana 2.1",
+          "Nano Banana 2 Lite",
+          "Nano Banana Pro (12월 22일 지원 중단 예정)"
+        ],
+        "deprecated_models": [
+          {"model": "Nano Banana Pro", "sunset_date": "2026-12-22"}
+        ],
+        "aspects": ["8:1", "4:1", "21:9", "16:9", "3:2", "4:3", "5:4", "1:8", "1:4", "9:16", "2:3", "3:4", "4:5", "1:1"],
+        "counts": ["x1", "x2", "x3", "x4"],
+        "resolutions": ["1K", "2K"],
+        "thinking_levels": ["낮음", "보통", "높음"],
+        "observed_defaults": {
+          "model": "Nano Banana 3",
+          "aspect": "16:9",
+          "count": "x2",
+          "resolution": "2K",
+          "thinking": "보통"
+        }
+      },
+      "video_defaults": {
+        "models": [
+          "Omni 1.2 Flash",
+          "Veo 3.1 - Lite",
+          "Veo 3.1 - Lite [Lower Priority]"
+        ],
+        "aspects": ["16:9", "9:16"],
+        "counts": ["x1", "x2", "x3", "x4"],
+        "observed_defaults": {
+          "model": "Omni 1.2 Flash",
+          "aspect": "16:9",
+          "count": "x1"
+        }
+      },
+      "modes": ["표준", "심층적 사고"]
+    },
+    "memory": {
+      "tab_label": "메모리",
+      "scope": "project",
+      "description": "이 프로젝트에서 에이전트가 고려해야 할 규칙, 스타일, 정보를 정의.",
+      "form_controls": {
+        "add_button": "새로 추가",
+        "title_input": "input[aria-label='메모리 제목']",
+        "description_input": "textarea[aria-label='메모리 설명']",
+        "attach_reference_button": "참조 추가"
+      },
+      "verification": "verified_live"
+    },
+    "avatar": {
+      "tab_label": "아바타",
+      "description": "짧은 얼굴 인증 동영상으로 만든 아바타를 이미지와 동영상에 추가.",
+      "action_button": "아바타 만들기",
+      "verification": "verified_live"
+    }
+  },
+  "capabilities": {
+    "brainstorm_and_storyboard": {
+      "category": "preproduction",
+      "mode": "표준 또는 심층적 사고",
+      "credits_consumed": false,
+      "description": "채팅으로 콘셉트, 스토리보드, 무드보드, 샷리스트를 프롬프트로 구체화."
+    },
+    "project_memory_setup": {
+      "category": "preproduction",
+      "mode": "프로젝트 설정 > 메모리",
+      "credits_consumed": false,
+      "description": "캐릭터 외모·화풍·금지사항·비율 등 프로젝트 전역 규칙과 참조 이미지를 등록."
+    },
+    "preproduction_asset_pack": {
+      "category": "preproduction",
+      "mode": "표준",
+      "credits_consumed": "이미지 생성 정책에 따름(Ultra 플랜 Nano Banana 3는 0크레딧 관측)",
+      "description": "캐릭터 시트, 배경/로케이션, 소품 등 후속 영상의 @ 참조용 기준 이미지를 같은 Flow 프로젝트 안에 생성."
+    },
+    "video_generation_agent": {
+      "category": "production",
+      "mode": "표준",
+      "credits_consumed": true,
+      "description": "일반 영상 생성의 기본 경로. 자연어 지시와 @ 참조 미디어로 최적 모델/구도를 선택해 생성."
+    },
+    "multi_shot_video_60s": {
+      "category": "production",
+      "mode": "심층적 사고",
+      "credits_consumed": true,
+      "max_duration_seconds": 60,
+      "description": "단일 스레드에서 다중 샷 구성, 내레이션/대사, Lyria 배경음악, 모션그래픽까지 최대 60초 통합 제작."
+    },
+    "targeted_edit": {
+      "category": "iteration",
+      "mode": "표준 또는 심층적 사고",
+      "credits_consumed": true,
+      "description": "프로젝트 내 선택 미디어 또는 특정 샷/타이틀/오디오 타이밍만 지정해 부분 수정."
+    },
+    "batch_variations": {
+      "category": "production",
+      "mode": "표준",
+      "credits_consumed": true,
+      "description": "동일 애셋의 여러 변형을 한 번에 일괄 생성."
+    },
+    "asset_organization": {
+      "category": "management",
+      "mode": "표준",
+      "credits_consumed": false,
+      "description": "파일 이름 변경, 컬렉션(Collections) 그룹화, 미사용 애셋 정리."
+    },
+    "avatar_presenter": {
+      "category": "production",
+      "mode": "표준 또는 심층적 사고",
+      "credits_consumed": true,
+      "description": "얼굴 인증 아바타를 활용한 프레젠터/토킹헤드 이미지·영상 생성."
+    },
+    "flow_tools_applets": {
+      "category": "tools",
+      "url_suffix": "/tools",
+      "observed_my_tools": ["Image Extract", "SVG Editor", "Parallax Poster", "Remix of Storyboard Studio"],
+      "description": "레이어 분리, SVG 변환, 패럴랙스, 스토리보드 스튜디오 등 애플릿 도구."
+    }
+  },
+  "routing_matrix": [
+    {
+      "id": "account_guard",
+      "rule": "계정은 하드코딩하지 않고 accounts.toml / 환경변수 / flow-agent.local.json에서 동적으로 해석한다. 등록된 활성 구독 계정만 허용하며, 로컬에서 비활성화된 계정은 차단한다.",
+      "strategy": "dynamic",
+      "require_registered_when_registry_present": true
+    },
+    {
+      "id": "video_preprod_to_prod",
+      "condition": "영상 제작을 위해 프리프로덕션(레퍼런스 이미지·캐릭터·배경·스토리보드)부터 프로덕션(영상)까지 이어지는 작업",
+      "primary_surface": "flow_agent",
+      "image_surface": "flow_agent",
+      "video_surface": "flow_agent",
+      "recommended_mode": "표준(단일/짧은 컷) 또는 심층적 사고(멀티샷·내레이션·리서치·15초 초과)",
+      "workflow": [
+        "project_memory_setup",
+        "preproduction_asset_pack",
+        "video_generation_agent_or_multi_shot",
+        "targeted_edit"
+      ]
+    },
+    {
+      "id": "video_default",
+      "condition": "영상 생성 요청(직접 제어/정밀 보간 예외 제외)",
+      "primary_surface": "flow_agent",
+      "fallback_surface": "flow_direct_then_gemini_web",
+      "mode_selection": {
+        "deep_thinking_if_any": ["multi_shot", "narration", "research", "motion_graphics", "duration_gt_15s"],
+        "otherwise": "표준"
+      }
+    },
+    {
+      "id": "video_direct_override",
+      "condition": "시작+종료 프레임 보간(/animate), Veo/Omni 정확한 모델·초(슬라이더) 고정, 또는 --direct 명시",
+      "primary_surface": "flow_direct",
+      "commands": {"initial_and_or_end_frame": "/animate", "single_clip": "/video"}
+    },
+    {
+      "id": "standalone_image",
+      "condition": "영상 파이프라인과 무관한 단독 스틸 이미지 요청",
+      "primary_surface": "gemini_web_agent",
+      "fallback_surface": "flow_direct",
+      "override_to_flow_direct_if_any": ["model", "pro", "thinking"]
+    },
+    {
+      "id": "standalone_music",
+      "condition": "단독 음악/BGM 요청",
+      "primary_surface": "gemini_web_agent",
+      "fallback_surface": "flow_music"
+    }
+  ],
+  "ui_contract": {
+    "composer": {
+      "textbox": "div[role='textbox'][contenteditable='true']",
+      "placeholder": "목표를 설명하고, @ 기호를 입력하여 미디어를 추가하고, / 기호를 입력하여 직접 프롬프트를 작성하세요.",
+      "add_media_button": "button[aria-label='프롬프트 상자에 소재 추가']",
+      "agent_settings_button": "button[aria-label^='Agent settings']",
+      "generate_button": "button[aria-label='생성 시작']",
+      "chat_switcher": "button[aria-label^='채팅 전환']"
+    },
+    "chat_feed": {
+      "feed_tag": "flow-chat-feed",
+      "request_bubble_tag": "flow-chat-request-bubble",
+      "ingredient_row_tag": "flow-chat-ingredient-row",
+      "media_gallery_tag": "flow-chat-media-gallery",
+      "agent_confirm_approve_button": {
+        "selector": null,
+        "verification": "unverified_live",
+        "note": "생성하기 전에 확인='항상'일 때 에이전트 확인 카드의 실제 버튼 셀렉터는 크레딧 미소모 원칙상 라이브 미검증."
+      },
+      "agent_text_reply_tag": {
+        "selector": null,
+        "verification": "unverified_live",
+        "note": "텍스트 답변 전용 버블 태그는 라이브 미전송 원칙상 미검증."
+      }
+    },
+    "pitfalls": [
+      "@ 멘션 오버레이를 연 뒤에는 Backspace가 아니라 Escape로 닫아야 백드롭 가로채기가 풀린다.",
+      "일반 > 무음 동영상 반환 스위치가 기본 true일 수 있으므로 오디오/대사/BGM 영상 전 반드시 확인한다.",
+      "Nano Banana Pro는 2026-12-22 지원 중단 예정이므로 신규 파이프라인은 Nano Banana 3을 기본 사용한다.",
+      "동일 프로필 Chrome은 gemflow와 락(gemini-{account}.lock)을 공유하므로 동시 실행/강제 종료 금지."
+    ]
+  }
+}

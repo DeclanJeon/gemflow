@@ -1,5 +1,7 @@
 # Google Flow 웹 정찰 기록 (2026-12-18, ko-KR UI, Ultra 플랜)
 
+> **Flow 에이전트 모드 정찰**: 에이전트 채팅·설정 4개 탭·메모리·아바타·모드(`표준`/`심층적 사고`) 상세는 [docs/flow-agent-recon.md](flow-agent-recon.md)를 보세요.
+
 gemflow는 gflow-cli 없이 `https://flow.google.com`을 직접 조작한다 (`providers/flow_web/`). Gemini 웹과 같은 Chrome 프로필(같은 Google 로그인)을 쓰므로 별도 로그인이 없다.
 
 ## 화면 구조
