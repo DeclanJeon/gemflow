@@ -262,22 +262,26 @@ class FlowWebProvider:
         before = self._ready_keys(page, req.kind)
         gen = page.get_by_role("button", name=ui["generate_button"]).locator("visible=true").first
         tiles_before = len(self._tiles(page))
+        keys_before = {t["key"] for t in self._tiles(page) if t["key"]}
         h.click(gen)
-        if not self._submitted(page, h, gen, tiles_before):
+        if not self._submitted(page, h, gen, tiles_before, keys_before):
             self._debug_shot(page, "no-submit")
             return UiDrift("Flow 생성 요청이 접수되지 않음 (생성 버튼 반응 없음)")
         human.record_submit(pace_name)
         return self._await_and_download(page, h, req, before, out_dir, cfg["timeouts_s"][req.kind], label, cost)
 
-    def _submitted(self, page, h: human.Human, gen, tiles_before: int) -> bool:
+    def _submitted(self, page, h: human.Human, gen, tiles_before: int, keys_before: set[str] | None = None) -> bool:
         """Evidence that Flow took the request: a placeholder tile / progress label appears or the prompt box empties.
         One more click is allowed if nothing happened (a click can land while the button re-renders)."""
         ui = config()["ui"]
+        prev_keys = keys_before or set()
 
         def accepted(wait_s: float) -> bool:
             end = time.monotonic() + wait_s
             while time.monotonic() < end:
-                if len(self._tiles(page)) > tiles_before or self._progress(page):
+                tiles = self._tiles(page)
+                now_keys = {t["key"] for t in tiles if t["key"]}
+                if len(tiles) > tiles_before or bool(now_keys - prev_keys) or self._progress(page):
                     return True
                 try:
                     if not self._composer(page).first.inner_text().strip():
@@ -379,13 +383,15 @@ class FlowWebProvider:
         ui = config()["ui"]
         h.dwell(0.8, 2.2)  # finds the file, copies it
         before = self._upload_count(page)
+        before_keys = {t["key"] for t in self._tiles(page) if t["key"]}
         if not browser.paste_files(page, ui["prompt_input"], [path]):
             return False
         end = time.monotonic() + 120
         h.beat()
         while time.monotonic() < end:
             h.sleep(self.rng.uniform(1.5, 3.0))
-            if self._upload_count(page) > before and not self._progress(page):
+            now_keys = {t["key"] for t in self._tiles(page) if t["key"]}
+            if (self._upload_count(page) > before or bool(now_keys - before_keys)) and not self._progress(page):
                 h.dwell(0.8, 2.0)
                 return True
         return False
@@ -471,11 +477,26 @@ class FlowWebProvider:
             targets = [self._tag_tile(page, k) for k in sorted(self._ready_keys(page, req.kind) - before)]
         files: list[Path] = []
         for i, tile in enumerate(targets):
-            h.hover(tile)
+            media = tile.locator("flow-video-tile, img")
+            (media.first if media.count() else tile).hover()
             h.beat(0.7)
             btn = tile.get_by_role("button", name=ui["tile_download"], exact=True)
             with page.expect_download(timeout=180_000) as di:
-                h.click(btn.first)
+                if btn.count() and btn.first.is_visible():
+                    h.click(btn.first)
+                else:
+                    more = tile.get_by_role("button", name="옵션 더보기").first
+                    more.click(force=True)
+                    h.beat(0.6)
+                    overlay = page.locator(".cdk-overlay-container")
+                    menu_dl = overlay.get_by_role("menuitem", name=ui["tile_download"]).first
+                    menu_dl.hover()
+                    h.beat(0.6)
+                    orig = overlay.get_by_role("menuitem", name=re.compile("원본 크기|720p"))
+                    if orig.count() and orig.first.is_visible():
+                        h.click(orig.first)
+                    else:
+                        h.click(menu_dl)
             d = di.value
             ext = Path(d.suggested_filename).suffix.lower()
             if ext not in _EXT[req.kind]:

@@ -79,3 +79,23 @@ def test_hourly_cap_stops_before_opening_a_browser(tmp_path, gemflow_home):
         human.record_submit("flow-a")
     out = p.generate(GenRequest(kind="image", prompt="x"), "a", tmp_path)
     assert isinstance(out, Unsupported) and "시간당" in out.reason
+
+def test_attach_detects_new_key_when_virtual_grid_count_is_capped(tmp_path, monkeypatch):
+    from unittest.mock import MagicMock
+    from gemflow.providers.flow_web import driver
+
+    ref = tmp_path / "ref.png"
+    ref.write_bytes(b"png")
+    p = prov()
+    h = MagicMock()
+    page = MagicMock()
+    monkeypatch.setattr(driver.browser, "paste_files", lambda *_a, **_kw: True)
+    monkeypatch.setattr(p, "_upload_count", lambda _pg: 8)
+    tile_seq = iter([
+        [{"key": f"k{i}", "video": False, "ready": True, "label": ""} for i in range(8)],
+        [{"key": "k_new", "video": False, "ready": True, "label": ""}]
+        + [{"key": f"k{i}", "video": False, "ready": True, "label": ""} for i in range(7)],
+    ])
+    monkeypatch.setattr(p, "_tiles", lambda _pg: next(tile_seq))
+    monkeypatch.setattr(p, "_progress", lambda _pg: False)
+    assert p._attach(page, h, ref) is True
