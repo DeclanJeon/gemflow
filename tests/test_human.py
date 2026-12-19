@@ -11,14 +11,19 @@ def rng(seed=7):
     return random.Random(seed)
 
 
-def test_typing_is_human_speed_and_irregular():
+def test_typing_targets_750_keystrokes_per_minute_and_stays_irregular():
+    d = human.typing_delays("a" * 1000, rng())
+    assert len(d) == 1000
+    median = statistics.median(d)
+    assert 0.07 < median < 0.09  # 60 / 750 = 0.08 s per keystroke
+    assert min(d) >= 0.03 and statistics.pstdev(d) > 0.02  # never a constant interval
+
+
+def test_typing_still_stretches_word_and_clause_boundaries():
     text = "잔잔한 호수 위로 안개가 천천히 흐르는 새벽 풍경, soft light."
     d = human.typing_delays(text, rng())
     assert len(d) == len(text)
-    cps = len(text) / sum(d)
-    assert 2.0 < cps < 8.0  # ~120-480 keystrokes/min: neither robotic-fast nor stalled
-    assert min(d) >= 0.045 and statistics.pstdev(d) > 0.05  # never a constant interval
-    assert max(d) > 0.3  # word/clause boundaries stretch some gaps
+    assert max(d) > 0.2
 
 
 def test_typing_has_occasional_thinking_pauses():

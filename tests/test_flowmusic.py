@@ -29,7 +29,7 @@ def test_default_config_puts_flow_music_first_and_music_has_no_metered_fallback(
     s = Settings()
     assert s.order["music"] == ["gemini_web", "flow_music"]
     assert "music" not in s.metered
-    assert s.order["image"][0] == "flow" and s.order["video"][0] == "flow"
+    assert s.order["image"][0] == "gemini_web" and s.order["video"][0] == "flow"
 
 
 def test_music_plan_is_flow_music_accounts_then_gemini_accounts(tmp_path):

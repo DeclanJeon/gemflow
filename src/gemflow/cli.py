@@ -76,7 +76,7 @@ def _check_refs(refs) -> None:
 
 _common = [
     click.option("--via", type=click.Choice(["flow", "flow_music", "gemini_web", "api"]), default=None,
-                 help="경로 고정: flow(flow.google.com, 이미지·영상 기본) | gemini_web(에이전트) | flow_music(음악) | api (api여도 승인은 받음)"),
+                 help="경로 고정: flow(flow.google.com, 영상 기본·이미지 보조) | gemini_web(에이전트, 이미지 기본) | flow_music(음악) | api (api여도 승인은 받음)"),
     click.option("--account", default=None, help="이 계정만 사용 (gemflow accounts list 참고)"),
     click.option("--json", "as_json", is_flag=True, help="JSON 출력, 승인 질문 없음"),
 ]
@@ -91,7 +91,7 @@ def common(f):
 @click.group()
 @click.version_option(package_name="gemflow")
 def main() -> None:
-    """flow.google.com(이미지·영상)과 gemini.google.com 에이전트(구독)로 음악·이미지·영상을 만들고, 이미지·영상만 소진 시 승인 후 API로 대체."""
+    """이미지는 gemini.google.com 에이전트, 영상은 flow.google.com을 우선 사용하고(구독), 이미지·영상만 소진 시 승인 후 API로 대체."""
 
 
 @main.command()
@@ -206,7 +206,7 @@ def music_video(target, instruction, account, execute, out_dir, as_json):
 @click.option("--thinking", type=click.Choice(["low", "medium", "high"]), default=None, help="Nano Banana 생각 수준 (Flow)")
 @common
 def image(prompt, refs, aspect, count, pro, model, thinking, via, account, as_json):
-    """이미지 생성 (Flow → 막히면 gemini.google.com 에이전트)."""
+    """이미지 생성 (gemini.google.com 에이전트 → 필요 시 Flow 보조)."""
     _check_refs(refs)
     _run(GenRequest(kind="image", prompt=prompt, refs=tuple(refs), aspect=aspect, count=count, pro=pro,
                     model=model, thinking=thinking),

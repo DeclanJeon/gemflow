@@ -33,9 +33,9 @@ def test_lyria_uses_clip_model_and_needs_a_key():
     assert "GEMINI_API_KEY" in (p.unsupported_reason(GenRequest(kind="music", prompt="p")) or "")
 
 
-def test_default_config_puts_flow_and_flow_music_first():
+def test_default_config_puts_gemini_first_for_images_and_flow_first_for_videos():
     s = Settings()
-    assert s.order["image"][0] == "flow" and s.order["video"][0] == "flow"
+    assert s.order["image"][0] == "gemini_web" and s.order["video"][0] == "flow"
     assert s.order["music"] == ["gemini_web", "flow_music"]
     assert "music" not in s.metered
 

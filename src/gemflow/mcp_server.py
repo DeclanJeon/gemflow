@@ -127,7 +127,7 @@ async def gemflow_music_video(target: str, instruction: str, account: str | None
     return _run_music_op("music_video", target, instruction=instruction, account=account, execute=execute, out_dir=out_dir)
 
 
-@server.tool(description="이미지 생성 (flow.google.com 우선 → 막히면 gemini.google.com 에이전트 → 소진 시 승인 후 Nano Banana API). refs는 로컬 파일 경로(복사·붙여넣기로 첨부). " + APPROVAL_RULE)
+@server.tool(description="이미지 생성 (gemini.google.com 에이전트 우선 → 필요 시 flow.google.com 보조 → 소진 시 승인 후 Nano Banana API). refs는 로컬 파일 경로(복사·붙여넣기로 첨부). " + APPROVAL_RULE)
 async def gemflow_image(prompt: str, refs: list[str] | None = None, aspect: str | None = None, count: int = 1,
                         pro: bool = False, model: str | None = None,
                         thinking: Literal["low", "medium", "high"] | None = None, via: Via = None,

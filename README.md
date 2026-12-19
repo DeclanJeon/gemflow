@@ -46,20 +46,20 @@
 **0.6.x에서 올라올 때**
 - `gemflow auth import`(gflow 프로필 복사)와 `--gflow-profile`은 없어졌습니다. `gemflow auth login --account NAME`으로 Chrome 창에서 한 번 로그인하세요. Flow·Gemini·Flow Music이 같은 Google 로그인을 씁니다.
 - `extract` · `upscale` · `compose` · `character` · `scene` · `instructions` · `credits` · `flow-tool` · `updater` 명령과 해당 MCP 도구는 gflow 전용이어서 제거됐습니다. `gemflow update`는 gemflow 자체만 업데이트합니다.
-- `[order]`를 직접 고쳤다면 `image`/`video`를 `["flow", "gemini_web"]`로 확인하세요.
+- `[order]`를 직접 고쳤다면 `image`는 `["gemini_web", "flow"]`, `video`는 `["flow", "gemini_web"]`로 확인하세요.
 
 ## ✨ 한눈에 보기
 
 | | |
 |---|---|
-| 🖼️ **이미지** | **Flow(flow.google.com) 우선 → 막히면 Gemini 에이전트.** Nano Banana 3 기본(`--model nano3\|nano-pro\|nano2\|nano2-lite`), 비율 14종, 생각 수준(`--thinking`), 개수 1~4, 로컬 참조 파일(복사·붙여넣기). |
+| 🖼️ **이미지** | **Gemini 에이전트 우선 → 필요 시 Flow.** 일반 이미지는 에이전트가 빠르게 만들고, Flow 전용 모델 지정(`--model nano3\|nano-pro\|nano2\|nano2-lite`)·생각 수준(`--thinking`)은 Flow로 갑니다. 개수 1~4, 로컬 참조 파일(복사·붙여넣기). |
 | 🎬 **영상** | **Flow 우선 → 막히면 Gemini 에이전트.** Omni 1.2 Flash(3~15초, 360p/720p) · Veo 3.1 Lite(4/6/8초), 16:9·9:16, 시작 프레임(`--initial-frame`) · 참조 이미지. |
 | 🎵 **음악** | **Gemini 에이전트 우선**, 안 되면 Flow Music. 음악은 유료 API fallback이 없습니다. |
 | 📚 **NotebookLM** | `gemflow make "이 소재로 흑백만화 만들어줘"` 한 문장으로 만화·팟캐스트·슬라이드·인포그래픽·보고서·퀴즈·마인드맵·데이터 표를 만듭니다(중단돼도 이어서 진행). |
 | 🧭 **캠페인·랜딩 pipeline** | `gemflow campaign`이 이미지·영상·음악 에셋 묶음을, `gemflow site`가 정적 랜딩페이지를 spec 기반으로 만듭니다. `plan`/`--dry-run`은 생성하지 않습니다. |
 | 🧪 **eval + opt-in judge** | `gemflow eval`은 deterministic 검사가 기본이고, `--judge`를 명시할 때만 Gemini multimodal judge를 호출합니다. |
 | 🎛️ **Flow Music 고급 작업** | `music-stems --execute`와 template 기반 `music-video --execute`는 계약 통과 시 실제 실행합니다. `edit`/`cover`/`extend`는 fail-closed입니다. |
-| 🧑 **사람 같은 속도** | 곡선 마우스, 불규칙한 타이핑, 단계 사이 대기, 제출 간격(중앙값 ~65초)과 시간당 상한. |
+| 🧑 **사람 같은 속도** | 곡선 마우스, 불규칙한 타이핑(중심 750타/분), 단계 사이 대기, 제출 간격(중앙값 ~65초)과 시간당 상한. |
 | 🛡️ **비용 승인 게이트** | 유료 API 호출은 **요청 1건당 승인 1건, 호출 1회**입니다. 비대화형이면 호출하지 않고 승인 요청만 냅니다. |
 | 👥 **여러 계정, 우선순위 순서** | 등록한 계정의 구독 경로를 첫 계정부터 모두 쓴 뒤 다음 계정으로 넘어갑니다. |
 | 🔌 **CLI + MCP** | 사람은 `gemflow`로, 에이전트는 MCP 도구로 씁니다. 세션이 많으면 HTTP **중앙 서버 1개**로 운영합니다. |
@@ -112,16 +112,19 @@ gemflow make "슬라이드로 정리해줘" --file report.pdf                   
 ## 🔁 처리 순서
 
 **config.toml `order`가 우선순위의 정본입니다** (provider-major: 한 공급자를 모든 계정에서 시도한 뒤 다음 공급자로).
-기본값은 **이미지·영상 = Flow → Gemini 에이전트, 음악 = Gemini 에이전트 → Flow Music** 입니다.
+기본값은 **이미지 = Gemini 에이전트 → Flow, 영상 = Flow → Gemini 에이전트, 음악 = Gemini 에이전트 → Flow Music** 입니다.
 
 ```mermaid
 flowchart LR
     R(["요청<br/>music · image · video"]) --> K{"종류"}
-    K -->|image / video| F["🖼️🎬 Flow<br/>flow.google.com<br/>계정 1 → 계정 2"]
-    F -->|"차단 · 화면 변경 · 로그인 · 시간당 상한 · 미지원 · 한도 소진"| G["Gemini 에이전트<br/>gemini.google.com/agent"]
+    K -->|image| G["Gemini 에이전트<br/>gemini.google.com/agent<br/>계정 1 → 계정 2"]
+    K -->|video| F["🎬 Flow<br/>flow.google.com<br/>계정 1 → 계정 2"]
     K -->|music| G
+    G -->|"image 차단 · 화면 변경 · 로그인 · 미지원 · 한도 소진"| F
+    F -->|"video 차단 · 화면 변경 · 로그인 · 시간당 상한 · 미지원 · 한도 소진"| G
     G -->|music 실패| FM["🎵 Flow Music"]
-    G -->|"image/video 한도 소진"| A{{"🛡️ 승인 게이트"}}
+    G -->|"image/video 구독 경로 소진"| A{{"🛡️ 승인 게이트"}}
+    F -->|"image/video 구독 경로 소진"| A
     A -->|"승인 1건 = API 1회"| API["API<br/>Nano Banana · Omni"]
     A -->|"거절 · 비대화형"| H[("보류 held<br/>종료 코드 21")]
     F -->|성공| S[("파일 + .json 사이드카<br/>사용량·비용 기록")]
@@ -132,7 +135,7 @@ flowchart LR
 
 | 종류 | 1순위 | 2순위 | 대체 (승인 필요, 과금) |
 |---|---|---|---|
-| 🖼️ 이미지 | **Flow**(기본 **Nano Banana 3**) | **Gemini 에이전트**(`--model`/`--pro`/`--thinking`은 미지원) | Nano Banana 3 API |
+| 🖼️ 이미지 | **Gemini 에이전트** | **Flow**(기본 **Nano Banana 3**, `--model`/`--pro`/`--thinking` 지원) | Nano Banana 3 API |
 | 🎬 영상 | **Flow**(기본 **Omni 1.2 Flash**) | **Gemini 에이전트**(길이 10·15초만) | Gemini Omni 1.2 Flash (720p 기준 약 $0.07/초) |
 | 🎵 음악 | **Gemini 에이전트** | **Flow Music** | 없음 — 실패 시 종료 |
 

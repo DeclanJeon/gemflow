@@ -29,10 +29,11 @@ def _toml_key(k: str) -> str:
 
 
 def _default_order() -> dict[str, list[str]]:
-    # Provider priority (first = tried first on every account). Images and video go to Google Flow
-    # (flow.google.com) first and continue on the Gemini web agent (gemini.google.com/agent) when Flow is blocked
-    # or fails; music uses the Gemini agent first and Flow Music second.
-    return {"music": ["gemini_web", "flow_music"], "image": ["flow", "gemini_web"], "video": ["flow", "gemini_web"]}
+    # Provider priority (first = tried first on every account). Images go to the Gemini web agent
+    # (gemini.google.com/agent) first because that surface is faster for still generation; video goes to Google
+    # Flow first. Either may continue on the other subscription surface when blocked or unsupported; music uses
+    # the Gemini agent first and Flow Music second.
+    return {"music": ["gemini_web", "flow_music"], "image": ["gemini_web", "flow"], "video": ["flow", "gemini_web"]}
 
 
 def _default_models() -> dict[str, str]:

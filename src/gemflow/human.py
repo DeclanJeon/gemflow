@@ -3,8 +3,8 @@
 Everything random goes through an injectable ``random.Random`` and every wait through an injectable ``sleep`` so the
 timing model can be unit-tested. The numbers are deliberately *human-scale* rather than "as fast as the page allows":
 
-* typing: ~110-190 ms per keystroke for Korean/mixed text (a practised 320-500 keystrokes/min typist), longer after
-  spaces and punctuation, an occasional 0.6-1.8 s "thinking" pause, long prompts are partly typed and partly pasted;
+* typing: centered on 750 keystrokes/min (~80 ms per keystroke) for Korean/mixed text, longer after spaces and
+  punctuation, an occasional 0.6-1.8 s "thinking" pause, long prompts are partly typed and partly pasted;
 * mouse: curved, eased paths with jitter and an occasional overshoot, a short hover before the click, a 40-130 ms
   press, click points scattered inside the element instead of its exact centre;
 * between UI steps: a log-normal "beat" (median ~0.7 s, rarely > 2.5 s) and longer dwell times where a person would read;
@@ -25,6 +25,8 @@ from gemflow import paths
 
 Rng = random.Random
 Sleep = Callable[[float], None]
+
+TYPING_CPM = 750.0
 
 # ---- timing model (pure functions) ------------------------------------------------------------------------------
 
@@ -49,7 +51,7 @@ def typing_delays(text: str, rng: Rng) -> list[float]:
     out: list[float] = []
     since_think = 0
     for i, ch in enumerate(text):
-        d = lognormal(rng, 0.12, 0.35, 0.045, 0.4)
+        d = lognormal(rng, 60.0 / TYPING_CPM, 0.35, 0.03, 0.28)
         prev = text[i - 1] if i else ""
         if prev == " ":
             d += rng.uniform(0.02, 0.12)  # word boundary

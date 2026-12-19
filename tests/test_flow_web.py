@@ -64,9 +64,9 @@ def test_states_classify_flow_messages():
     assert classify("이미지가 다운로드되었습니다", "https://flow.google.com/", now) is None
 
 
-def test_defaults_route_flow_first_then_gemini_agent():
+def test_defaults_route_images_to_gemini_agent_and_videos_to_flow_first():
     s = Settings(accounts=["a"])
-    assert s.order["image"] == ["flow", "gemini_web"] and s.order["video"] == ["flow", "gemini_web"]
+    assert s.order["image"] == ["gemini_web", "flow"] and s.order["video"] == ["flow", "gemini_web"]
     assert s.flow_max_per_hour > 0 and s.flow_max_credits > 0
 
 
@@ -79,6 +79,7 @@ def test_hourly_cap_stops_before_opening_a_browser(tmp_path, gemflow_home):
         human.record_submit("flow-a")
     out = p.generate(GenRequest(kind="image", prompt="x"), "a", tmp_path)
     assert isinstance(out, Unsupported) and "시간당" in out.reason
+
 
 def test_attach_detects_new_key_when_virtual_grid_count_is_capped(tmp_path, monkeypatch):
     from unittest.mock import MagicMock

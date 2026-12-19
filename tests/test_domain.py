@@ -30,7 +30,7 @@ def test_paths_respect_gemflow_home(gemflow_home):
 def test_settings_defaults():
     s = Settings.load()
     assert s.order["music"] == ["gemini_web", "flow_music"]  # Gemini agent first, Flow Music fallback
-    assert s.order["image"] == ["flow", "gemini_web"]  # Flow first, Gemini agent when Flow is blocked
+    assert s.order["image"] == ["gemini_web", "flow"]  # Gemini agent first, Flow fallback
     assert s.order["video"] == ["flow", "gemini_web"]
     assert s.gemini_web_surface == "agent"
     assert s.models["image"] == "gemini-nano-banana-3"

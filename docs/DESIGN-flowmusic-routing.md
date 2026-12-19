@@ -2,7 +2,7 @@
 
 작성 2026-12-08 · 상태: 구현 반영됨 (live recon은 로그인된 계정에서 별도 실행)
 
-> **2026-12-17 이후 참고**: 이 문서의 이미지 경로 예시는 음악 개편 당시 상태다. 현재 기본 이미지 경로는 Gemini 웹 우선 → Flow 폴백이며, 영상 기본은 Flow만이다. 음악 라우팅 결론은 그대로다.
+> **2026-12-19 이후 참고**: 이 문서의 이미지 경로 예시는 음악 개편 당시 상태다. 현재 기본 이미지 경로는 Gemini 에이전트 우선 → Flow 폴백이며, 영상 기본은 Flow 우선 → Gemini 에이전트 폴백이다. 음악 라우팅 결론은 그대로다.
 
 ## 0. 결정 한 줄
 
@@ -15,7 +15,7 @@
 
 ## 1. 현재 상태와 바뀌는 점
 
-현재 저장소에는 이미 이미지·영상의 Flow 우선 라우팅이 들어와 있다.
+이 문서 작성 당시 저장소에는 이미지·영상의 Flow 우선 라우팅이 들어와 있었다(현재는 이미지만 Gemini 에이전트 우선).
 
 ```text
 현재:
@@ -72,7 +72,7 @@ video = flow -> gemini_web -> aistudio(승인)
 ```toml
 [order]
 music = ["flow_music", "gemini_web"]
-image = ["flow", "gemini_web"]
+image = ["gemini_web", "flow"]
 video = ["flow", "gemini_web"]
 
 [metered]
