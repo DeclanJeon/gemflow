@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 SPEC_PATH = Path(__file__).resolve().parent.parent / "references" / "flow-agent-spec.json"
+BASIC_IMAGE_ASPECTS = {"1:1", "16:9", "9:16", "4:3", "3:4"}
 REQUIRED_KEYS = (
     "schema_version",
     "meta",
@@ -198,12 +199,23 @@ def route_request(args: argparse.Namespace, spec: dict[str, Any]) -> tuple[dict[
         }, 0
 
     if args.task == "image":
-        if args.direct or args.model or args.pro or args.thinking:
+        if args.direct or args.model or args.pro:
             return {
                 **base,
                 "task": "image",
                 "primary_surface": "flow_direct",
                 "direct_command": "/image",
+            }, 0
+        special_aspect = bool(args.aspect and args.aspect not in BASIC_IMAGE_ASPECTS)
+        if args.preprod or args.series or args.count > 1 or args.resolution == "2K" or args.thinking or special_aspect:
+            steps = ["project_memory_setup", "preproduction_asset_pack"] if (args.preprod or args.series) else ["preproduction_asset_pack"]
+            return {
+                **base,
+                "task": "image",
+                "primary_surface": "flow_agent",
+                "agent_mode": "표준",
+                "recommended_steps": steps,
+                "confirm_policy": confirm_policy,
             }, 0
         return {
             **base,
@@ -242,6 +254,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--allow-unregistered", action="store_true")
     p.add_argument("--needs-images", action="store_true")
     p.add_argument("--needs-video", action="store_true")
+    p.add_argument("--preprod", action="store_true")
+    p.add_argument("--series", action="store_true")
+    p.add_argument("--count", type=int, default=1)
+    p.add_argument("--resolution", choices=["1K", "2K"], default=None)
+    p.add_argument("--aspect", default=None)
     p.add_argument("--multi-shot", action="store_true")
     p.add_argument("--narration", action="store_true")
     p.add_argument("--has-audio", action="store_true")

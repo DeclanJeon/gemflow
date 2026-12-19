@@ -1,33 +1,35 @@
 ---
 name: flow-agent
-description: Use when working with flow.google.com, Google Flow Agent, video preproduction to production pipelines, 60-second multi-shot videos, Flow project Memory or mode settings, or generating both reference images and videos for a video project.
+description: Use when working with flow.google.com, Google Flow Agent, video preproduction to production pipelines, preproduction or series-consistent reference images, 2K or multi-variation images, 60-second multi-shot videos, or Flow project Memory and mode settings.
 ---
 
 # Google Flow Agent
 
 ## Overview
 
-Google Flow Agent (`flow.google.com`) is the default surface for video production and unified video preproduction→production (reference images + video clips in one Flow project). Canonical machine-readable contract: [flow-agent-spec.json](references/flow-agent-spec.json).
+Google Flow Agent (`flow.google.com`) is the default surface for video production, preproduction→production, and preproduction/series/2K/batch images. Simple single standalone images use `gemini.google.com/agent` (`gemflow image`). Contract: [flow-agent-spec.json](references/flow-agent-spec.json).
 
 ## When to Use
 
-- Video preproduction → production needing both reference images (character, location, props) and video clips.
+- Video preproduction → production needing both reference images and video clips.
+- Video preproduction images (even when video production happens outside Flow), series/character consistency images, batch variations (`x2~x4`), `2K` resolution, thinking-level control, or special aspect ratios (`21:9`, etc.).
 - Video generation requests (default video surface is **Flow Agent**, not `/` direct commands).
 - Multi-shot videos up to 60 seconds, narration, Lyria BGM, or motion graphics (`심층적 사고`).
-- Targeted shot/media edits, batch variations, or Flow project Memory/Avatar setup.
+- Targeted shot/media edits or Flow project Memory/Avatar setup.
 
 **When NOT to Use:**
-- Standalone still images unrelated to video → use `gemflow image` (`gemini.google.com/agent`).
+- Simple **single** standalone still images (`count=1`, standard ratio, no preprod/series/2K/thinking) → use `gemflow image` (`gemini.google.com/agent`).
 - Standalone music/stems → use `gemflow music` / `gemflow music-stems`.
 - Exact start+end frame interpolation (`/animate`) or exact `veo-lite`/`omni` slider pinning → use Flow `/` direct commands.
 
 ## Mandatory Routing Check
 
-Before choosing a surface, account, or mode, run the deterministic router from this skill's directory (it resolves the active account dynamically — never hardcode personal profiles):
+Before choosing a surface or mode, run the deterministic router from this skill's directory (dynamic account resolution — never hardcode profiles):
 
 ```bash
+python3 scripts/route_flow_request.py --task image --preprod --json
 python3 scripts/route_flow_request.py --scope preprod_to_prod --needs-images --needs-video --json
-python3 scripts/route_flow_request.py --task video --narration --duration 45 --json
+python3 scripts/route_flow_request.py --task image --json
 ```
 
 ## Quick Decision Matrix
@@ -35,10 +37,12 @@ python3 scripts/route_flow_request.py --task video --narration --duration 45 --j
 | Request | Surface | Mode / Command |
 |---|---|---|
 | Video preprod → prod (images + video) | **Flow Agent** (both) | Memory → `표준` images → `@` → video |
+| Preprod / series / `2K` / batch / special-ratio images | **Flow Agent** | Memory → `표준` (`Nano Banana 3`) |
+| Simple **single** standalone image (`count=1`) | `gemini_web` | `gemflow image` (`gemini.google.com/agent`) |
 | Video (single/short/edit) | **Flow Agent** | `표준` (Gemini Hydrogen) |
 | Video (multi-shot ≤60s, narration, BGM, research) | **Flow Agent** | `심층적 사고` (Gemini Neon) |
 | Exact start+end frame / exact model+seconds | **Flow Direct** | `/animate` or `/video` |
-| Standalone image / music | `gemini_web` / `flow_music` | `gemflow image` / `gemflow music` |
+| Standalone music | `gemini_web` / `flow_music` | `gemflow music` |
 
 ## Hard Guardrails
 

@@ -181,19 +181,59 @@ def test_exact_start_end_frame_or_direct_override_routes_to_flow_direct(tmp_path
     assert d2["direct_command"] == "/video"
 
 
-def test_standalone_image_routes_to_gemini_web_unless_flow_flags(tmp_path: Path):
+def test_preprod_image_only_without_video_routes_to_flow_agent(tmp_path: Path):
     home = _make_gemflow_home(tmp_path, accounts=["alice"])
-    res1 = run_cli("--task", "image", "--json", gemflow_home=home)
-    assert res1.returncode == 0, res1.stderr
-    d1 = json.loads(res1.stdout)
-    assert d1["primary_surface"] == "gemini_web_agent"
-    assert d1["fallback_surface"] == "flow_direct"
+    res = run_cli("--task", "image", "--preprod", "--json", gemflow_home=home)
+    assert res.returncode == 0, res.stderr
+    d = json.loads(res.stdout)
+    assert d["primary_surface"] == "flow_agent"
+    assert d["agent_mode"] == "표준"
+    assert "project_memory_setup" in d["recommended_steps"]
 
-    res2 = run_cli("--task", "image", "--model", "nano3", "--json", gemflow_home=home)
-    assert res2.returncode == 0, res2.stderr
-    d2 = json.loads(res2.stdout)
-    assert d2["primary_surface"] == "flow_direct"
-    assert d2["direct_command"] == "/image"
+
+def test_series_image_routes_to_flow_agent(tmp_path: Path):
+    home = _make_gemflow_home(tmp_path, accounts=["alice"])
+    res = run_cli("--task", "image", "--series", "--json", gemflow_home=home)
+    assert res.returncode == 0, res.stderr
+    d = json.loads(res.stdout)
+    assert d["primary_surface"] == "flow_agent"
+    assert "project_memory_setup" in d["recommended_steps"]
+
+
+@pytest.mark.parametrize("flags", [
+    ["--count", "4"],
+    ["--resolution", "2K"],
+    ["--thinking", "high"],
+    ["--aspect", "21:9"],
+])
+def test_batch_2k_thinking_or_special_aspect_image_routes_to_flow_agent(tmp_path: Path, flags: list[str]):
+    home = _make_gemflow_home(tmp_path, accounts=["alice"])
+    res = run_cli("--task", "image", *flags, "--json", gemflow_home=home)
+    assert res.returncode == 0, res.stderr
+    d = json.loads(res.stdout)
+    assert d["primary_surface"] == "flow_agent"
+    assert d["agent_mode"] == "표준"
+
+
+def test_single_standalone_image_routes_to_gemini_web_agent(tmp_path: Path):
+    home = _make_gemflow_home(tmp_path, accounts=["alice"])
+    for extra in ([], ["--count", "1", "--aspect", "16:9"]):
+        res = run_cli("--task", "image", *extra, "--json", gemflow_home=home)
+        assert res.returncode == 0, res.stderr
+        d = json.loads(res.stdout)
+        assert d["primary_surface"] == "gemini_web_agent"
+        assert d["fallback_surface"] == "flow_direct"
+        assert d["command"] == "gemflow image"
+
+
+def test_image_direct_or_fixed_model_routes_to_flow_direct(tmp_path: Path):
+    home = _make_gemflow_home(tmp_path, accounts=["alice"])
+    for flag in (["--model", "nano3"], ["--direct"]):
+        res = run_cli("--task", "image", *flag, "--json", gemflow_home=home)
+        assert res.returncode == 0, res.stderr
+        d = json.loads(res.stdout)
+        assert d["primary_surface"] == "flow_direct"
+        assert d["direct_command"] == "/image"
 
 
 def test_standalone_music_routes_to_gemini_web_then_flow_music(tmp_path: Path):
