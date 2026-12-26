@@ -217,6 +217,8 @@ def image(prompt, refs, aspect, count, pro, model, thinking, project, via, accou
 @main.command()
 @click.argument("prompt")
 @click.option("--initial-frame", "frame", type=click.Path(exists=True, dir_okay=False), default=None)
+@click.option("--end-frame", "--last-frame", "end_frame", type=click.Path(exists=True, dir_okay=False), default=None,
+              help="마지막 프레임 이미지 (--initial-frame 과 함께 Flow /animate 에 전달)")
 @click.option("--ref", "refs", multiple=True, type=click.Path(exists=True, dir_okay=False),
               help="참조 이미지 (r2v, 모델별 최대 3~7장; --initial-frame과 동시 사용 불가)")
 @click.option("--aspect", type=click.Choice(["9:16", "16:9"]), default=None)
@@ -224,10 +226,14 @@ def image(prompt, refs, aspect, count, pro, model, thinking, project, via, accou
 @click.option("--model", default=None, help="모델 지정: Flow omni|veo-lite (Gemini 웹은 미지원)")
 @click.option("--project", default=None, help="Flow 프로젝트 키 또는 UUID (미지정 시 cwd의 .flow-project.json 또는 default)")
 @common
-def video(prompt, frame, refs, aspect, duration, model, project, via, account, as_json):
+def video(prompt, frame, end_frame, refs, aspect, duration, model, project, via, account, as_json):
     """영상 생성."""
     if frame and refs:
         raise click.UsageError("--initial-frame 과 --ref 는 동시에 사용할 수 없음")
+    if end_frame and refs:
+        raise click.UsageError("--end-frame 과 --ref 는 동시에 사용할 수 없음")
+    if end_frame and not frame:
+        raise click.UsageError("--end-frame 은 --initial-frame 과 함께 사용해야 함")
     if not project:
         from gemflow import flow_projects
 
@@ -238,7 +244,8 @@ def video(prompt, frame, refs, aspect, duration, model, project, via, account, a
         req = GenRequest(kind="video", prompt=prompt, refs=tuple(refs), aspect=aspect, duration=duration,
                          model=model, ref_mode="r2v", project=project)
     elif frame:
-        req = GenRequest(kind="video", prompt=prompt, refs=(frame,), aspect=aspect, duration=duration,
+        frame_refs = (frame, end_frame) if end_frame else (frame,)
+        req = GenRequest(kind="video", prompt=prompt, refs=frame_refs, aspect=aspect, duration=duration,
                          model=model, ref_mode="initial_frame", project=project)
     else:
         req = GenRequest(kind="video", prompt=prompt, refs=(), aspect=aspect, duration=duration,

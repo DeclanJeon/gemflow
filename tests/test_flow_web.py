@@ -100,3 +100,31 @@ def test_attach_detects_new_key_when_virtual_grid_count_is_capped(tmp_path, monk
     monkeypatch.setattr(p, "_tiles", lambda _pg: next(tile_seq))
     monkeypatch.setattr(p, "_progress", lambda _pg: False)
     assert p._attach(page, h, ref) is True
+
+
+def test_cli_video_end_frame_attaches_both_frames_in_initial_frame_mode(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    from gemflow import cli
+
+    start = tmp_path / "start.png"
+    end = tmp_path / "end.png"
+    ref = tmp_path / "ref.png"
+    for p in (start, end, ref):
+        p.write_bytes(b"png")
+
+    seen = []
+    monkeypatch.setattr(cli, "_run", lambda req, via, account, as_json: seen.append(req))
+
+    res = CliRunner().invoke(cli.main, [
+        "video", "slow push-in", "--initial-frame", str(start), "--end-frame", str(end), "--model", "veo-lite",
+    ])
+    assert res.exit_code == 0, res.output
+    assert len(seen) == 1
+    assert seen[0].ref_mode == "initial_frame"
+    assert seen[0].refs == (str(start), str(end))
+
+    bad_no_start = CliRunner().invoke(cli.main, ["video", "x", "--end-frame", str(end)])
+    assert bad_no_start.exit_code != 0
+
+    bad_with_ref = CliRunner().invoke(cli.main, ["video", "x", "--initial-frame", str(start), "--end-frame", str(end), "--ref", str(ref)])
+    assert bad_with_ref.exit_code != 0

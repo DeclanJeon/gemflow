@@ -389,7 +389,7 @@ class FlowWebProvider:
                 if req.duration:
                     self._radio(page, h, f"{req.duration}초")
             else:
-                self._radio(page, h, self.settings.flow_video_resolution)
+                self._radio(page, h, self.settings.flow_video_resolution, contains=True)
                 if req.duration:
                     self._omni_duration(page, h, req.duration)
         if req.count > 1:

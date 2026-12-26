@@ -138,16 +138,21 @@ async def gemflow_image(prompt: str, refs: list[str] | None = None, aspect: str 
 
 
 @server.tool(description="영상 생성 (flow.google.com 우선 → 막히면 gemini.google.com 에이전트 → 소진 시 승인 후 Omni API). project 지정 시 해당 Flow 프로젝트로 격리. " + APPROVAL_RULE)
-async def gemflow_video(prompt: str, initial_frame: str | None = None, refs: list[str] | None = None,
-                        aspect: str | None = None, duration: int | None = None,
+async def gemflow_video(prompt: str, initial_frame: str | None = None, end_frame: str | None = None,
+                        refs: list[str] | None = None, aspect: str | None = None, duration: int | None = None,
                         project: str | None = None, via: Via = None, account: str | None = None) -> str:
     if initial_frame and refs:
         return json.dumps({"status": "error", "detail": "initial_frame과 refs는 동시에 사용할 수 없음"}, ensure_ascii=False)
+    if end_frame and refs:
+        return json.dumps({"status": "error", "detail": "end_frame과 refs는 동시에 사용할 수 없음"}, ensure_ascii=False)
+    if end_frame and not initial_frame:
+        return json.dumps({"status": "error", "detail": "end_frame은 initial_frame과 함께 사용해야 함"}, ensure_ascii=False)
     if refs:
         req = GenRequest(kind="video", prompt=prompt, refs=tuple(refs), aspect=aspect, duration=duration,
                          ref_mode="r2v", project=project)
     elif initial_frame:
-        req = GenRequest(kind="video", prompt=prompt, refs=(initial_frame,), aspect=aspect, duration=duration,
+        frame_refs = (initial_frame, end_frame) if end_frame else (initial_frame,)
+        req = GenRequest(kind="video", prompt=prompt, refs=frame_refs, aspect=aspect, duration=duration,
                          ref_mode="initial_frame", project=project)
     else:
         req = GenRequest(kind="video", prompt=prompt, refs=(), aspect=aspect, duration=duration, project=project)
