@@ -38,7 +38,7 @@ gemflow doctor                        # 점검 (한도·비용을 쓰지 않음)
 - 계정 이름은 아무거나 쓸 수 있고, **먼저 등록한 계정이 우선순위가 높습니다.** `gemflow accounts list`로 확인합니다.
 - 결과 파일은 `~/gemflow-output/<종류>/<날짜>/`에 저장되고, 파일마다 `.json` 사이드카(프롬프트·경로·비용·모델)가 붙습니다.
 
-> **한 줄 요약**: 이미지는 **Gemini 에이전트(gemini.google.com/agent) 우선 → 필요 시 Flow**, 영상은 **Flow(flow.google.com) 우선 → Gemini 에이전트**, 음악은 Gemini 에이전트 → Flow Music. 한도가 소진되면 이미지·영상만 **승인 후** 유료 API로 이어서 만듭니다.
+> **한 줄 요약**: 이미지는 **Gemini 에이전트(gemini.google.com/agent) 우선 → 필요 시 Flow**(여러 장은 Gemini 전용), 영상은 **flow.google.com 전용**, 음악은 Gemini 에이전트 → Flow Music. 한도가 소진되면 이미지만 **승인 후** 유료 API로 이어서 만듭니다.
 
 ---
 
@@ -57,7 +57,7 @@ gemflow image "정밀한 제품 사진" --thinking high                    # Nan
 | 옵션 | 설명 |
 |---|---|
 | `--aspect` | Flow: `8:1` `4:1` `21:9` `16:9` `3:2` `4:3` `5:4` `1:8` `1:4` `9:16` `2:3` `3:4` `4:5` `1:1` |
-| `-n` | 1~4장 |
+| `-n` | 1~8장 (5장 이상은 Gemini 에이전트 전용) |
 | `--ref` | **로컬 파일**(여러 번 가능). 복사해서 붙여넣는 방식으로 첨부됩니다(§5) |
 | `--model` | `nano3`(기본) `nano-pro` `nano2` `nano2-lite` 또는 드롭다운 이름. Gemini 에이전트는 미지원 |
 | `--thinking` | `low` `medium` `high` (Nano Banana 3·2.1만) |
@@ -383,7 +383,7 @@ systemctl --user daemon-reload && systemctl --user enable --now mcp-gemflow
 
 | 키 | 기본값 | 설명 |
 |---|---|---|
-| `[order]` | image = `["flow","gemini_web"]`, video = `["flow","gemini_web"]`, music = `["gemini_web","flow_music"]` | 종류별 시도 순서(공급자 우선) |
+| `[order]` | image = `["gemini_web","flow"]`, video = `["flow"]`(고정), music = `["gemini_web","flow_music"]` | 종류별 시도 순서(공급자 우선) |
 | `[metered]` | image/video = `"aistudio"` | 구독 소진 시 승인 후 쓰는 API |
 | `gemini_web_surface` | `"agent"` | `"agent"`=gemini.google.com/agent, `"chat"`=새 채팅(도구 메뉴) |
 | `gemini_web_mode` | `"자동 모드"` | chat 표면에서만: 생성 전 모델 모드 고정(`""`이면 그대로) |

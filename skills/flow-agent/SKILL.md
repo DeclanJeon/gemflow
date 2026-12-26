@@ -7,16 +7,16 @@ description: Use when working with flow.google.com, Google Flow Agent, video pre
 
 ## Overview
 
-Flow Agent (`flow.google.com`) is the default surface for video production, preproduction→production, and preproduction/series/2K/batch images. Simple single images use `gemini.google.com/agent` (`gemflow image`). Spec: [flow-agent-spec.json](references/flow-agent-spec.json).
+Flow Agent (`flow.google.com`) is the default surface for video production, preproduction→production, and preproduction/series/2K/batch images. Plain stills, one or several, use `gemini.google.com/agent` (`gemflow image`). Spec: [flow-agent-spec.json](references/flow-agent-spec.json).
 
 ## When to Use
 
 - Video preproduction → production (reference images + video clips).
-- Preproduction images (even if video production is external), series/character consistency, `x2~x4` batches, `2K`, thinking level, or special aspect ratios (`21:9`, etc.).
+- Preproduction images (even if video production is external), series/character consistency, `2K`, thinking level, or special aspect ratios (`21:9`, etc.).
 - Default video generation, multi-shot ≤60s with narration/Lyria BGM (`심층적 사고`), targeted edits, or Memory/Avatar setup.
 
 **When NOT to Use:**
-- Simple **single** standalone image (`count=1`, standard ratio) → `gemflow image`.
+- Plain standalone images (1~8, standard ratio) → `gemflow image --count N`: one message to the Gemini agent (Gemini only: the Flow agent fallback is off; split larger sets into batches of 8). **Video is always flow.google.com**: never the Gemini agent or the metered API. For different scenes, number them in the prompt.
 - Standalone music/stems → `gemflow music` / `gemflow music-stems`.
 - Exact start+end frame (`/animate`) or exact `veo-lite`/`omni` slider → Flow `/` direct commands.
 
@@ -36,8 +36,8 @@ python3 scripts/route_flow_request.py --task image --json
 | Request | Surface | Mode / Command |
 |---|---|---|
 | Video preprod → prod | **Flow Agent** (both) | Memory → `표준` images → `@` → video |
-| Preprod / series / `2K` / batch / special ratio | **Flow Agent** | Memory → `표준` (`Nano Banana 3`) |
-| Simple **single** image (`count=1`) | `gemini_web` | `gemflow image` |
+| Preprod / series / `2K` / special ratio | **Flow Agent** | Memory → `표준` (`Nano Banana 3`) |
+| Plain images (`count` 1~8) | `gemini_web` | `gemflow image --count N` |
 | Video (single/short/edit) | **Flow Agent** | `표준` (Gemini Hydrogen) |
 | Video (multi-shot ≤60s, narration, BGM, research) | **Flow Agent** | `심층적 사고` (Gemini Neon) |
 | Exact start+end frame / model+seconds | **Flow Direct** | `/animate` or `/video` |

@@ -448,7 +448,7 @@ def route_request(args: argparse.Namespace, spec: dict[str, Any]) -> tuple[dict[
                 "direct_command": "/image",
             }, 0
         special_aspect = bool(args.aspect and args.aspect not in BASIC_IMAGE_ASPECTS)
-        if args.preprod or args.series or args.count > 1 or args.resolution == "2K" or args.thinking or special_aspect:
+        if args.preprod or args.series or args.resolution == "2K" or args.thinking or special_aspect:
             proj, err = _resolve_project_info(args, state_dir, account)
             if err:
                 return proj, 2
@@ -489,7 +489,7 @@ def route_request(args: argparse.Namespace, spec: dict[str, Any]) -> tuple[dict[
         **proj,
         "task": "video",
         "primary_surface": "flow_agent",
-        "fallback_surface": "flow_direct_then_gemini_web",
+        "fallback_surface": "flow_direct",
         "agent_mode": agent_mode,
         "confirm_policy": confirm_policy,
     }, 0

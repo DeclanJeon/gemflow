@@ -91,7 +91,7 @@ def common(f):
 @click.group()
 @click.version_option(package_name="gemflow")
 def main() -> None:
-    """이미지는 gemini.google.com 에이전트, 영상은 flow.google.com을 우선 사용하고(구독), 이미지·영상만 소진 시 승인 후 API로 대체."""
+    """이미지는 gemini.google.com 에이전트를 우선 사용하고(소진 시 승인 후 API), 영상은 flow.google.com만 사용."""
 
 
 @main.command()
@@ -200,7 +200,7 @@ def music_video(target, instruction, account, execute, out_dir, as_json):
 @click.argument("prompt")
 @click.option("--ref", "refs", multiple=True, help="참조 이미지 로컬 파일 경로 (반복 가능)")
 @click.option("--aspect", default=None)
-@click.option("-n", "--count", default=1, type=click.IntRange(1, 4))
+@click.option("-n", "--count", default=1, type=click.IntRange(1, 8), help="장수 (5~8은 Gemini 에이전트 전용)")
 @click.option("--pro", is_flag=True, help="Nano Banana Pro (Flow/API 경로)")
 @click.option("--model", default=None, help="모델 지정: Flow nano3|nano-pro|nano2|nano2-lite (Gemini 웹은 미지원)")
 @click.option("--thinking", type=click.Choice(["low", "medium", "high"]), default=None, help="Nano Banana 생각 수준 (Flow)")

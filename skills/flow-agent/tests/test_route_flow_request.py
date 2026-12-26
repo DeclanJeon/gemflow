@@ -258,12 +258,11 @@ def test_series_image_routes_to_flow_agent(tmp_path: Path):
 
 
 @pytest.mark.parametrize("flags", [
-    ["--count", "4"],
     ["--resolution", "2K"],
     ["--thinking", "high"],
     ["--aspect", "21:9"],
 ])
-def test_batch_2k_thinking_or_special_aspect_image_routes_to_flow_agent(tmp_path: Path, flags: list[str]):
+def test_2k_thinking_or_special_aspect_image_routes_to_flow_agent(tmp_path: Path, flags: list[str]):
     home = _make_gemflow_home(tmp_path, accounts=["alice"])
     res = run_cli("--task", "image", *flags, "--json", gemflow_home=home)
     assert res.returncode == 0, res.stderr
@@ -274,7 +273,7 @@ def test_batch_2k_thinking_or_special_aspect_image_routes_to_flow_agent(tmp_path
 
 def test_single_standalone_image_routes_to_gemini_web_agent(tmp_path: Path):
     home = _make_gemflow_home(tmp_path, accounts=["alice"])
-    for extra in ([], ["--count", "1", "--aspect", "16:9"]):
+    for extra in ([], ["--count", "1", "--aspect", "16:9"], ["--count", "4"]):  # several images: one message
         res = run_cli("--task", "image", *extra, "--json", gemflow_home=home)
         assert res.returncode == 0, res.stderr
         d = json.loads(res.stdout)

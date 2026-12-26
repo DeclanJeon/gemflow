@@ -31,7 +31,7 @@ def test_settings_defaults():
     s = Settings.load()
     assert s.order["music"] == ["gemini_web", "flow_music"]  # Gemini agent first, Flow Music fallback
     assert s.order["image"] == ["gemini_web", "flow"]  # Gemini agent first, Flow fallback
-    assert s.order["video"] == ["flow", "gemini_web"]
+    assert s.order["video"] == ["flow"]  # never the Gemini agent
     assert s.gemini_web_surface == "agent"
     assert s.models["image"] == "gemini-nano-banana-3"
     assert s.accounts == []  # no accounts are baked in: users register their own

@@ -74,7 +74,7 @@ Flow의 **메모리**와 **`@` 미디어 라이브러리**는 프로젝트 단�
 
 - **정확한 시작+종료 프레임 보간**: 작성기에 `/animate` 입력 (`시작`/`종료` 슬롯 고정).
 - **모델·초·슬라이더를 한 치 오차 없이 고정**: `/video` + 설정 팝오버(`Veo 3.1 - Lite` 4/6/8초 또는 `Omni 1.2 Flash` 3~15초 슬라이더).
-- **단일 스틸 이미지(프리프로덕션·시리즈·2K/특수비율 불필요)**: `gemflow image` (`gemini.google.com/agent`, 단발 시안·썸네일 등 속도가 최우선일 때). `--model`/`--pro` 지정 시에만 `flow` 직접(`/image`).
+- **스틸 이미지 1~8장(프리프로덕션·시리즈·2K/특수비율 불필요, 여러 장은 `--count`로 한 번에)**: `gemflow image` (`gemini.google.com/agent`, 단발 시안·썸네일 등 속도가 최우선일 때). `--model`/`--pro` 지정 시에만 `flow` 직접(`/image`).
 - **단독 음악/BGM/스템 분리**: `gemflow music` 또는 `gemflow music-stems`.
 
 ---

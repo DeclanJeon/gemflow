@@ -14,12 +14,14 @@ from __future__ import annotations
 import random
 import re
 import time
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
 from gemflow import flow_projects, human, paths
 from gemflow.config import Settings
 from gemflow.domain import (
+    is_plain_batch,
     AuthRequired,
     GenRequest,
     Outcome,
@@ -77,6 +79,22 @@ def project_file(account: str) -> Path:
     return flow_projects.legacy_project_file(account)
 
 
+def uses_agent(req: GenRequest, settings: Settings) -> bool:
+    """Several pictures go to the Flow agent only when switched on; otherwise ``/image`` draws up to four."""
+    return settings.flow_agent_fallback and is_plain_batch(req)
+
+
+def _agent_request(req: GenRequest) -> str:
+    """One line (Enter would send early): how many, which ratio, one picture per numbered scene."""
+    ratio = f", 화면 비율 {req.aspect}" if req.aspect else ""
+    refs = ", 첨부한 파일을 참조" if req.refs else ""
+    return (f"다음 요청대로 이미지를 정확히 {req.count}장, 각각 별도의 이미지로 생성해줘(장면이 번호로 나뉘어 있으면 "
+            f"장면마다 1장{ratio}{refs}): " + " ".join(req.prompt.split()))
+
+
+AGENT_STALL_S = 90  # the agent may draw one after another: this long without a new picture means it stopped
+
+
 class FlowWebProvider:
     name = "flow"
     billing = "subscription"
@@ -96,6 +114,8 @@ class FlowWebProvider:
         if (bad := [n for n, on in (("--transparent", req.transparent),
                                     ("--character", req.characters)) if on]):
             return f"Flow 웹 경로는 이 옵션을 지원하지 않음: {', '.join(bad)}"
+        if req.kind == "image" and req.count > 4 and not uses_agent(req, self.settings):
+            return "Flow /image는 한 번에 4장까지"
         if req.project:
             try:
                 flow_projects.normalize_project_key(req.project)
@@ -152,7 +172,7 @@ class FlowWebProvider:
 
         ui = config()["ui"]
         out_dir.mkdir(parents=True, exist_ok=True)
-        limit = int(config()["timeouts_s"][req.kind]) + 420
+        limit = self._wait_s(req) + 420
         with sync_playwright() as pw, browser.watchdog(account, limit):
             ctx = browser.launch(pw, account, headless=self.headless)
             try:
@@ -181,7 +201,7 @@ class FlowWebProvider:
         if st := classify(self._body(page), page.url, _now()):
             return st
         self._dismiss_overlays(page, h)
-        if pid and f"/project/{pid}" in page.url and self._composer(page).count():
+        if pid and f"/project/{pid}" in page.url and self._composer_appears(page, h):
             if not explicit_uuid and project_key != flow_projects.DEFAULT_KEY:
                 if err := self._verify_project_title(page, expected_title, project_key):
                     return err
@@ -261,6 +281,19 @@ class FlowWebProvider:
         return body.first.inner_text()[:3000] if body.count() else ""
 
     @staticmethod
+    def _wait_s(req: GenRequest) -> int:
+        extra = 60 * max(0, req.count - 4) if req.kind == "image" else 0
+        return int(config()["timeouts_s"][req.kind]) + extra
+
+    def _composer_appears(self, page, h: human.Human, timeout_s: int = 30) -> bool:
+        """A project holding hundreds of tiles renders its prompt box well after the page has loaded."""
+        for _ in range(timeout_s):
+            if self._composer(page).count():
+                return True
+            h.sleep(1.0)
+        return False
+
+    @staticmethod
     def _composer(page):
         return page.locator(config()["ui"]["prompt_input"]).locator("visible=true")
 
@@ -275,6 +308,8 @@ class FlowWebProvider:
     # ---- generation --------------------------------------------------------------------------------------
     def _generate_in_page(self, page, h: human.Human, req: GenRequest, account: str, out_dir: Path,
                           pace_name: str, ui: dict) -> Outcome:
+        if uses_agent(req, self.settings):
+            return self._generate_with_agent(page, h, req, out_dir, pace_name)
         cfg = config()
         command = "animate" if (req.kind == "video" and req.ref_mode == "initial_frame") else req.kind
         label = resolve_model(req.kind, req.model, req.pro, self.settings)
@@ -314,6 +349,53 @@ class FlowWebProvider:
             return UiDrift("Flow 생성 요청이 접수되지 않음 (생성 버튼 반응 없음)")
         human.record_submit(pace_name)
         return self._await_and_download(page, h, req, before, out_dir, cfg["timeouts_s"][req.kind], label, cost)
+
+    def _generate_with_agent(self, page, h: human.Human, req: GenRequest, out_dir: Path, pace_name: str) -> Outcome:
+        ui = config()["ui"]
+        for ref in req.refs:
+            if not self._attach(page, h, Path(ref)):
+                return UiDrift(f"Flow 참조 파일 붙여넣기 실패: {Path(ref).name}")
+        h.click(self._composer(page).first)
+        h.beat()
+        h.type_text(_agent_request(req))
+        h.dwell(0.8, 2.6)
+        before = self._ready_keys(page, "image")
+        gen = page.get_by_role("button", name=ui["generate_button"]).locator("visible=true").first
+        tiles = self._tiles(page)
+        h.click(gen)
+        if not self._submitted(page, h, gen, len(tiles), {t["key"] for t in tiles if t["key"]}):
+            self._debug_shot(page, "no-submit")
+            return UiDrift("Flow 에이전트 요청이 접수되지 않음 (생성 버튼 반응 없음)")
+        human.record_submit(pace_name)
+        return self._await_agent(page, h, req, before, out_dir, self._wait_s(req))
+
+    def _await_agent(self, page, h: human.Human, req: GenRequest, before: set[str], out_dir: Path,
+                     timeout_s: int) -> Outcome:
+        deadline = time.monotonic() + timeout_s
+        drawn, changed, quiet = 0, time.monotonic(), 0
+        new: set[str] = set()
+        while time.monotonic() < deadline:
+            h.sleep(self.rng.uniform(2.0, 4.0))
+            if "accounts.google.com" in page.url:
+                return AuthRequired("세션 만료")
+            if st := self._overlay_state(page):
+                return st
+            new = self._ready_keys(page, "image") - before
+            busy = self._progress(page)
+            if len(new) != drawn:
+                drawn, changed = len(new), time.monotonic()
+            quiet = quiet + 1 if len(new) >= req.count and not busy else 0
+            if quiet >= 2 or (new and not busy and time.monotonic() - changed > AGENT_STALL_S):
+                break
+        if not new:
+            self._debug_shot(page, "timeout")
+            return Transient(f"{timeout_s}초 안에 Flow 에이전트 결과가 나오지 않음 (생성 전 확인 요청일 수 있음; 재시도하지 않음)",
+                             retryable=False)
+        h.dwell(1.5, 4.5)
+        files = self._download(page, h, replace(req, count=len(new)), before, out_dir)
+        if not files:
+            return UiDrift("Flow 결과 타일은 있으나 파일을 받지 못함")
+        return Success(files=files, text="", meta={"model": "flow-agent:image", "quoted_credits": None})
 
     def _submitted(self, page, h: human.Human, gen, tiles_before: int, keys_before: set[str] | None = None) -> bool:
         """Evidence that Flow took the request: a placeholder tile / progress label appears or the prompt box empties.

@@ -33,6 +33,7 @@ from gemflow.domain import (
     Transient,
     UiDrift,
     Unsupported,
+    is_plain_batch,
 )
 from gemflow.store import Store
 
@@ -81,6 +82,11 @@ class Router:
         """
         accounts = [account] if account else list(self.settings.accounts)
         order = list(self.settings.order.get(req.kind, []))
+        # Video work is flow.google.com only, whatever config or the caller asks: no Gemini agent, no metered API.
+        if req.kind == "video":
+            order = [n for n in ("flow",) if n in self.providers]
+        if via is None and not self.settings.flow_agent_fallback and is_plain_batch(req):
+            order = [n for n in order if n != "flow"]  # Gemini only: fail right away instead of waiting on the agent
         routes: list[Route] = []
         if via != "api":
             for name in order:
@@ -93,7 +99,7 @@ class Router:
                     routes.append(Route(name))
                 else:
                     routes.extend(Route(name, acct) for acct in accounts)
-        fallback = self.settings.metered.get(req.kind)
+        fallback = None if req.kind == "video" else self.settings.metered.get(req.kind)
         if fallback and via in (None, "api") and fallback not in order and fallback in self.providers:
             routes.append(Route(fallback))
         return routes

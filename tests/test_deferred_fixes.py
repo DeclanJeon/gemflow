@@ -74,7 +74,7 @@ def test_m4_mcp_rejects_bad_count(tmp_path, monkeypatch):
     monkeypatch.setattr(mcp_server, "_svc", svc)
     with pytest.raises(Exception) as ei:
         asyncio.run(mcp_server.server.call_tool("gemflow_image", {"prompt": "x", "count": 9}))
-    assert "count는 1~4" in str(ei.value.__cause__ or ei.value)
+    assert "count는 1~8" in str(ei.value.__cause__ or ei.value)
     assert provs["flow"].calls == [] and svc.store.list_jobs(5) == []
 
 
@@ -106,7 +106,7 @@ def test_m5_router_records_actual_spend(env):
     f = Path(tempfile.mkdtemp()) / "a.mp4"
     f.write_bytes(b"x")
     provs["aistudio"].outcomes = {None: [Success(files=[f], meta={"model": "gemini-omni-1.2-flash", "usage": usage})]}
-    res = r.run(job(store, kind="video"), approver=lambda a: True)
+    res = r.run(job(store, kind="image"), approver=lambda a: True)
     assert res.status == "succeeded"
     row = store.spend_rows()[0]
     assert row["status"] == "actual" and abs(row["usd"] - 12.0) < 1e-6

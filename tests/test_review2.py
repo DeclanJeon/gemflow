@@ -93,10 +93,9 @@ def test_i2_video_button_pattern(name, ok):
 # I4 ---------------------------------------------------------------------------
 def test_i4_gemini_web_quota_is_per_kind(env):
     r, store, provs, _ = env
-    r.settings.order["video"] = ["gemini_web"]  # explicit legacy config: video on the Gemini app
     provs["gemini_web"].outcomes = {"alice": [QuotaExhausted()]}
-    r.run(job(store, kind="video", via="gemini_web"))
-    assert store.quota_blocked_until("gemini_web:alice:video")
+    r.run(job(store, kind="image", via="gemini_web"))
+    assert store.quota_blocked_until("gemini_web:alice:image")
     provs["gemini_web"].calls.clear()
     r.run(job(store, kind="music", prompt="m"))
     assert provs["gemini_web"].calls == [("alice", "m")]

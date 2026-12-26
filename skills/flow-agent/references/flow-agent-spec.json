@@ -52,7 +52,7 @@
         "일상적인 애셋 수정 및 정리",
         "영상 프리프로덕션 이미지(외부 도구로 프로덕션하는 경우 포함)",
         "시리즈·캐릭터 일관성 이미지(프로젝트 메모리·@ 참조 활용)",
-        "2K 고해상도·사고 수준·특수 비율·다중 변형(x2~x4) 이미지"
+        "2K 고해상도·사고 수준·특수 비율 이미지"
       ],
       "verification": "verified_live"
     },
@@ -86,7 +86,7 @@
       "surface": "gemini_web",
       "url": "https://gemini.google.com/agent",
       "best_for": [
-        "단일/단발 스틸 이미지(프리프로덕션·시리즈·고급 옵션이 불필요한 경우, gemflow image 기본)",
+        "스틸 이미지 1~8장(프리프로덕션·시리즈·고급 옵션이 불필요한 경우, gemflow image 기본)",
         "단독 음악/BGM 초안(gemflow music 기본)"
       ],
       "verification": "verified_live"
@@ -305,7 +305,7 @@
     },
     {
       "id": "preprod_or_series_images",
-      "condition": "영상 프리프로덕션 이미지(프로덕션을 외부에서 하는 경우 포함), 시리즈/캐릭터 일관성 이미지, 다중 변형(count>1), 2K 해상도, 사고 수준 지정, 또는 특수 비율(21:9 등)",
+      "condition": "영상 프리프로덕션 이미지(프로덕션을 외부에서 하는 경우 포함), 시리즈/캐릭터 일관성 이미지, 2K 해상도, 사고 수준 지정, 또는 특수 비율(21:9 등)",
       "primary_surface": "flow_agent",
       "recommended_mode": "표준",
       "workflow": [
@@ -318,7 +318,7 @@
       "id": "video_default",
       "condition": "영상 생성 요청(직접 제어/정밀 보간 예외 제외)",
       "primary_surface": "flow_agent",
-      "fallback_surface": "flow_direct_then_gemini_web",
+      "fallback_surface": "flow_direct",
       "mode_selection": {
         "deep_thinking_if_any": ["multi_shot", "narration", "research", "motion_graphics", "duration_gt_15s"],
         "otherwise": "표준"
@@ -332,7 +332,7 @@
     },
     {
       "id": "single_standalone_image",
-      "condition": "단일 스틸 이미지 요청(count=1, 프리프로덕션·시리즈 일관성·2K/사고수준/특수비율 불필요)",
+      "condition": "스틸 이미지 요청(count 1~8, 여러 장은 한 메시지로 요청, 프리프로덕션·시리즈 일관성·2K/사고수준/특수비율 불필요)",
       "primary_surface": "gemini_web_agent",
       "fallback_surface": "flow_direct",
       "override_to_flow_direct_if_any": ["direct", "model", "pro"]

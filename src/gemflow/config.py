@@ -29,11 +29,10 @@ def _toml_key(k: str) -> str:
 
 
 def _default_order() -> dict[str, list[str]]:
-    # Provider priority (first = tried first on every account). Images go to the Gemini web agent
-    # (gemini.google.com/agent) first because that surface is faster for still generation; video goes to Google
-    # Flow first. Either may continue on the other subscription surface when blocked or unsupported; music uses
-    # the Gemini agent first and Flow Music second.
-    return {"music": ["gemini_web", "flow_music"], "image": ["gemini_web", "flow"], "video": ["flow", "gemini_web"]}
+    # Provider priority (first = tried first on every account). Images, one or several (asked for in a single
+    # message), go to the Gemini web agent (gemini.google.com/agent) first; every video goes to Google Flow.
+    # Video never falls back to the Gemini agent. Music uses the Gemini agent first and Flow Music second.
+    return {"music": ["gemini_web", "flow_music"], "image": ["gemini_web", "flow"], "video": ["flow"]}
 
 
 def _default_models() -> dict[str, str]:
@@ -53,7 +52,7 @@ class Settings:
     accounts: list[str] = field(default_factory=list)
     order: dict[str, list[str]] = field(default_factory=_default_order)
     metered: dict[str, str] = field(
-        default_factory=lambda: {"image": "aistudio", "video": "aistudio"}
+        default_factory=lambda: {"image": "aistudio"}
     )
     models: dict[str, str] = field(default_factory=_default_models)
     output_dir: Path = field(default_factory=paths.default_output_dir)
@@ -67,6 +66,8 @@ class Settings:
     flow_image_resolution: str = "2K"          # Nano Banana 3 only: 1K | 2K
     flow_video_model: str = "Omni 1.2 Flash"  # alias (omni, veo-lite) or the dropdown label
     flow_video_resolution: str = "720p"        # Omni only: 360p | 720p
+    # Plain multi-image jobs falling back to the Flow agent. Off: it accepted requests but drew nothing (2/2 live).
+    flow_agent_fallback: bool = False
     flow_max_credits: int = 100                # refuse a generation whose popover cost exceeds this
     flow_max_per_hour: int = human.HOURLY_CAP       # self-imposed hourly submit cap (a person does not generate non-stop)
     # Chat surface only: model mode used for generation ("" = leave whatever the account has). The agent surface

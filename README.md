@@ -15,7 +15,7 @@
 
 <p align="center">
   <b>이미 내고 있는 Google Flow·Gemini·Flow Music 구독의 생성 한도를 터미널과 에이전트에서 최대한 쓰고,<br>
-  이미지·영상 한도가 떨어지면 <u>사용자가 승인한 경우에만</u> AI Studio API로 이어서 만듭니다.</b>
+  이미지 한도가 떨어지면 <u>사용자가 승인한 경우에만</u> AI Studio API로 이어서 만듭니다.</b>
 </p>
 
 <p align="center">
@@ -46,14 +46,14 @@
 **0.6.x에서 올라올 때**
 - `gemflow auth import`(gflow 프로필 복사)와 `--gflow-profile`은 없어졌습니다. `gemflow auth login --account NAME`으로 Chrome 창에서 한 번 로그인하세요. Flow·Gemini·Flow Music이 같은 Google 로그인을 씁니다.
 - `extract` · `upscale` · `compose` · `character` · `scene` · `instructions` · `credits` · `flow-tool` · `updater` 명령과 해당 MCP 도구는 gflow 전용이어서 제거됐습니다. `gemflow update`는 gemflow 자체만 업데이트합니다.
-- `[order]`를 직접 고쳤다면 `image`는 `["gemini_web", "flow"]`, `video`는 `["flow", "gemini_web"]`로 확인하세요.
+- `[order]`를 직접 고쳤다면 `image`는 `["gemini_web", "flow"]`로 확인하세요. 영상은 설정과 무관하게 Flow만 씁니다.
 
 ## ✨ 한눈에 보기
 
 | | |
 |---|---|
-| 🖼️ **이미지** | **Gemini 에이전트 우선 → 필요 시 Flow.** 일반 이미지는 에이전트가 빠르게 만들고, Flow 전용 모델 지정(`--model nano3\|nano-pro\|nano2\|nano2-lite`)·생각 수준(`--thinking`)은 Flow로 갑니다. 개수 1~4, 로컬 참조 파일(복사·붙여넣기). |
-| 🎬 **영상** | **Flow 우선 → 막히면 Gemini 에이전트.** Omni 1.2 Flash(3~15초, 360p/720p) · Veo 3.1 Lite(4/6/8초), 16:9·9:16, 시작 프레임(`--initial-frame`) · 참조 이미지. |
+| 🖼️ **이미지** | **Gemini 에이전트 우선 → 필요 시 Flow.** 최대 8장을 한 메시지로 요청합니다(서로 다른 장면은 프롬프트에 번호로 나열). Gemini가 실패하면 한 장은 Flow `/image`가 이어받고, 여러 장은 바로 실패를 알립니다(Flow 에이전트 fallback은 `flow_agent_fallback = true`로만 켜짐). 모델 지정(`--model nano3\|nano-pro\|nano2\|nano2-lite`)·생각 수준(`--thinking`)은 Flow `/image`로 가며 4장까지입니다. 로컬 참조 파일(복사·붙여넣기). |
+| 🎬 **영상** | **flow.google.com 전용.** Gemini 에이전트나 유료 API로 넘어가지 않습니다. Omni 1.2 Flash(3~15초, 360p/720p) · Veo 3.1 Lite(4/6/8초), 16:9·9:16, 시작 프레임(`--initial-frame`) · 참조 이미지. |
 | 🎵 **음악** | **Gemini 에이전트 우선**, 안 되면 Flow Music. 음악은 유료 API fallback이 없습니다. |
 | 📚 **NotebookLM** | `gemflow make "이 소재로 흑백만화 만들어줘"` 한 문장으로 만화·팟캐스트·슬라이드·인포그래픽·보고서·퀴즈·마인드맵·데이터 표를 만듭니다(중단돼도 이어서 진행). |
 | 🧭 **캠페인·랜딩 pipeline** | `gemflow campaign`이 이미지·영상·음악 에셋 묶음을, `gemflow site`가 정적 랜딩페이지를 spec 기반으로 만듭니다. `plan`/`--dry-run`은 생성하지 않습니다. |
@@ -112,7 +112,7 @@ gemflow make "슬라이드로 정리해줘" --file report.pdf                   
 ## 🔁 처리 순서
 
 **config.toml `order`가 우선순위의 정본입니다** (provider-major: 한 공급자를 모든 계정에서 시도한 뒤 다음 공급자로).
-기본값은 **이미지 = Gemini 에이전트 → Flow, 영상 = Flow → Gemini 에이전트, 음악 = Gemini 에이전트 → Flow Music** 입니다.
+기본값은 **이미지 = Gemini 에이전트 → Flow, 영상 = Flow 전용, 음악 = Gemini 에이전트 → Flow Music** 입니다.
 
 ```mermaid
 flowchart LR
@@ -121,11 +121,9 @@ flowchart LR
     K -->|video| F["🎬 Flow<br/>flow.google.com<br/>계정 1 → 계정 2"]
     K -->|music| G
     G -->|"image 차단 · 화면 변경 · 로그인 · 미지원 · 한도 소진"| F
-    F -->|"video 차단 · 화면 변경 · 로그인 · 시간당 상한 · 미지원 · 한도 소진"| G
     G -->|music 실패| FM["🎵 Flow Music"]
-    G -->|"image/video 구독 경로 소진"| A{{"🛡️ 승인 게이트"}}
-    F -->|"image/video 구독 경로 소진"| A
-    A -->|"승인 1건 = API 1회"| API["API<br/>Nano Banana · Omni"]
+    F -->|"image 구독 경로 소진"| A{{"🛡️ 승인 게이트"}}
+    A -->|"승인 1건 = API 1회"| API["API<br/>Nano Banana"]
     A -->|"거절 · 비대화형"| H[("보류 held<br/>종료 코드 21")]
     F -->|성공| S[("파일 + .json 사이드카<br/>사용량·비용 기록")]
     G -->|성공| S
@@ -136,7 +134,7 @@ flowchart LR
 | 종류 | 1순위 | 2순위 | 대체 (승인 필요, 과금) |
 |---|---|---|---|
 | 🖼️ 이미지 | **Gemini 에이전트** | **Flow**(기본 **Nano Banana 3**, `--model`/`--pro`/`--thinking` 지원) | Nano Banana 3 API |
-| 🎬 영상 | **Flow**(기본 **Omni 1.2 Flash**) | **Gemini 에이전트**(길이 10·15초만) | Gemini Omni 1.2 Flash (720p 기준 약 $0.07/초) |
+| 🎬 영상 | **Flow**(기본 **Omni 1.2 Flash**) | 없음 | 없음 — Flow에서 안 되면 종료 |
 | 🎵 음악 | **Gemini 에이전트** | **Flow Music** | 없음 — 실패 시 종료 |
 
 - `gemflow routes` — 지금 설정에서 각 종류가 실제로 어떤 순서로 시도되는지, 어느 경로가 지금 불가한지를 **생성 없이** 보여줍니다.
@@ -144,7 +142,7 @@ flowchart LR
 - **예외**: 영상이 시간 초과로 끝나면(렌더링이 계속 진행 중일 수 있음) 이중 과금을 막기 위해 다음 경로로 **다시 제출하지 않습니다.**
 - Google이 제출을 **거절**(비정상 활동 등)해도 계정 차단을 저장하지 않습니다. 그 경로만 실패로 기록하고 다음 경로로 넘어가며, 모두 막히면 "수십 분~몇 시간 뒤 풀림, 그동안 연속 제출 금지, `gemflow retry <job>`"을 안내합니다(종료 코드 10).
 - 콘텐츠 거절은 다른 경로로 넘어가지 않고 멈춥니다.
-- 순서 바꾸기: `~/.config/gemflow/config.toml`에 `[order]` / `[metered]`를 적습니다(예: 영상을 Gemini로만 → `video = ["gemini_web"]`).
+- 순서 바꾸기: `~/.config/gemflow/config.toml`에 `[order]` / `[metered]`를 적습니다. 영상은 설정이나 `--via`와 관계없이 항상 Flow입니다.
 
 ## 🌊 Google Flow 사용 방식
 
@@ -183,7 +181,7 @@ gemflow는 gflow 없이 `flow.google.com`을 **Playwright(시스템 Chrome)** �
 
 ## 🛡️ 비용 승인
 
-이미지·영상은 구독 한도가 떨어지면 유료 API로 이어서 만들 수 있지만, **승인 없이는 단 한 번도 호출하지 않습니다.** 음악에는 유료 API fallback이 없습니다.
+이미지는 구독 한도가 떨어지면 유료 API로 이어서 만들 수 있지만, **승인 없이는 단 한 번도 호출하지 않습니다.** 음악에는 유료 API fallback이 없습니다.
 
 <p align="center"><img src="docs/assets/screens/04-approval.png" alt="needs_approval" width="80%"></p>
 

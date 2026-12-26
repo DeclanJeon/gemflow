@@ -35,8 +35,8 @@ class GenRequest:
     def validate(self) -> None:
         if not self.prompt.strip():
             raise ValueError("프롬프트가 비어 있음")
-        if not 1 <= self.count <= 4:
-            raise ValueError("count는 1~4")
+        if not 1 <= self.count <= 8:  # 5~8 only the Gemini agent can draw (one message)
+            raise ValueError("count는 1~8")
         if self.duration is not None and not 3 <= self.duration <= 15:
             raise ValueError("duration은 3~15초")
         if self.ref_mode == "r2v" and self.kind != "video":
@@ -180,3 +180,8 @@ class Provider(Protocol):
     def estimate(self, req: GenRequest) -> Estimate | None: ...
 
     def generate(self, req: GenRequest, account: str | None, out_dir: Path) -> Outcome: ...
+
+
+def is_plain_batch(req: GenRequest) -> bool:
+    """Several pictures with no direct-only option (model, pro, thinking): the job the Flow agent can take."""
+    return req.kind == "image" and req.count > 1 and not (req.model or req.pro or req.thinking)

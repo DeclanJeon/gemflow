@@ -278,17 +278,38 @@ def test_metered_unsupported_without_key(env):
 
 
 
-def test_video_flow_block_continues_on_the_gemini_agent(env):
+def test_video_stops_on_a_flow_block_instead_of_leaving_flow(env):
     r, store, provs, _ = env
     r.settings.order["video"] = ["flow", "gemini_web"]
-    provs["flow"].outcomes = {"alice": [Blocked("unusual activity")], "bob": [Blocked("unusual activity")]}
-    res = r.run(job(store, kind="video"))
-    assert res.status == "succeeded" and res.route.startswith("gemini_web")
-
-
-def test_video_timeout_never_resubmits_on_the_next_provider(env):
-    r, store, provs, _ = env
-    r.settings.order["video"] = ["flow", "gemini_web"]
-    provs["flow"].outcomes = {"alice": [Transient("timeout", retryable=False)]}
+    provs["flow"].outcomes = {"alice": [Blocked("unusual activity")]}
     res = r.run(job(store, kind="video"))
     assert res.status == "failed" and provs["gemini_web"].calls == []
+
+
+def test_video_is_flow_only_whatever_config_or_via_says(tmp_path):
+    router = Router(S(accounts=["a"], order={"video": ["gemini_web", "aistudio", "flow"]}, metered={"video": "aistudio"}),
+                    Store(tmp_path / "s.db"), {n: FakeProvider(n) for n in ("gemini_web", "flow", "aistudio")})
+    req = GenRequest(kind="video", prompt="x")
+    assert [r.provider for r in router.plan(req, None, None)] == ["flow"]
+    assert [r.provider for r in router.plan(req, "flow", None)] == ["flow"]
+    assert router.plan(req, "gemini_web", None) == [] and router.plan(req, "api", None) == []
+
+
+def test_video_timeout_is_never_resubmitted(env):
+    r, store, provs, _ = env
+    provs["flow"].outcomes = {"alice": [Transient("timeout", retryable=False)]}
+    res = r.run(job(store, kind="video"))
+    assert res.status == "failed" and [c[0] for c in provs["flow"].calls] == ["alice"] and provs["gemini_web"].calls == []
+
+
+def test_plain_multi_image_jobs_are_gemini_only_while_the_flow_agent_fallback_is_off(tmp_path):
+    def routes(via=None, on=False, **kw):
+        router = Router(S(accounts=["a"], order={"image": ["gemini_web", "flow"]}, flow_agent_fallback=on),
+                        Store(tmp_path / "s.db"), {n: FakeProvider(n) for n in ("gemini_web", "flow")})
+        return [r.provider for r in router.plan(GenRequest(kind="image", prompt="x", **kw), via, None)]
+
+    assert routes(count=2) == routes(count=8) == ["gemini_web"]
+    assert routes(count=2, on=True) == ["gemini_web", "flow"]
+    assert routes(count=1) == ["gemini_web", "flow"]
+    assert routes(count=2, model="nano2") == ["gemini_web", "flow"]  # direct /image, not the agent
+    assert routes(via="flow", count=2) == ["flow"]  # asked for by name

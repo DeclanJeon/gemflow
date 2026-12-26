@@ -70,7 +70,9 @@ send_button = "메시지 보내기"                                 # composer s
 turn = "[data-testid=vega-assistant-turn-stack]"            # one assistant answer (text + cards)
 card = "[data-testid=vega-response-card]"                   # generated-media card inside a turn
 image = "[data-testid=image-media-container]"               # generated image (inside a card)
-image_more = "[data-test-id=image-overflow-menu-button]"    # "옵션 더보기" on the image (visible on hover)
+viewer = "mat-dialog-container"                             # full-size viewer opened by clicking an image
+viewer_more = "button[aria-label='옵션 더보기']"                # the viewer's own menu (per picture, original size)
+viewer_close = "button[aria-label='닫기']"
 image_download_item = "다운로드"                             # menuitem of that menu
 video_download = "동영상 다운로드"                            # button aria-label inside the video card
 music_download = "음악 다운로드"                              # button aria-label inside the music card

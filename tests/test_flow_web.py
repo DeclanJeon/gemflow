@@ -64,9 +64,9 @@ def test_states_classify_flow_messages():
     assert classify("이미지가 다운로드되었습니다", "https://flow.google.com/", now) is None
 
 
-def test_defaults_route_images_to_gemini_agent_and_videos_to_flow_first():
+def test_defaults_route_single_images_to_gemini_agent_and_videos_to_flow_only():
     s = Settings(accounts=["a"])
-    assert s.order["image"] == ["gemini_web", "flow"] and s.order["video"] == ["flow", "gemini_web"]
+    assert s.order["image"] == ["gemini_web", "flow"] and s.order["video"] == ["flow"]
     assert s.flow_max_per_hour > 0 and s.flow_max_credits > 0
 
 
@@ -128,3 +128,82 @@ def test_cli_video_end_frame_attaches_both_frames_in_initial_frame_mode(tmp_path
 
     bad_with_ref = CliRunner().invoke(cli.main, ["video", "x", "--initial-frame", str(start), "--end-frame", str(end), "--ref", str(ref)])
     assert bad_with_ref.exit_code != 0
+
+
+def test_several_images_use_the_flow_agent_only_when_switched_on():
+    from gemflow.providers.flow_web.driver import uses_agent
+
+    on, off = Settings(flow_agent_fallback=True), Settings()
+    two = GenRequest(kind="image", prompt="x", count=2)
+    assert uses_agent(two, on) and not uses_agent(two, off)
+    assert not uses_agent(GenRequest(kind="image", prompt="x"), on)
+    assert not uses_agent(GenRequest(kind="video", prompt="x"), on)
+    for kw in ({"model": "nano2"}, {"pro": True}, {"thinking": "high"}):
+        assert not uses_agent(GenRequest(kind="image", prompt="x", count=2, **kw), on)
+    p = prov(flow_agent_fallback=True)
+    assert p.unsupported_reason(GenRequest(kind="image", prompt="x", count=8)) is None
+    assert "4장" in prov().unsupported_reason(GenRequest(kind="image", prompt="x", count=8))  # off by default
+    assert "4장" in p.unsupported_reason(GenRequest(kind="image", prompt="x", count=8, model="nano2"))
+
+
+def test_agent_prompt_states_count_ratio_and_one_picture_each():
+    from gemflow.providers.flow_web.driver import _agent_request
+
+    p = _agent_request(GenRequest(kind="image", prompt="1) 산 2) 바다", count=2, aspect="16:9"))
+    assert "2장" in p and "16:9" in p and "장면마다 1장" in p and "1) 산 2) 바다" in p and "\n" not in p
+
+
+def _agent_wait(tmp_path, monkeypatch, ready_by_poll, count, timeout_s=300):
+    from gemflow.providers.flow_web import driver
+    from types import SimpleNamespace
+    from gemflow import human
+
+    clock = [0.0]
+    monkeypatch.setattr(driver.time, "monotonic", lambda: clock[0])
+    sleep = lambda s: clock.__setitem__(0, clock[0] + s)
+    p = prov()
+    polls = iter(ready_by_poll)
+    last = [set()]
+
+    def ready(_page, _kind):
+        last[0] = next(polls, last[0])
+        return last[0]
+
+    saved = []
+    monkeypatch.setattr(p, "_ready_keys", ready)
+    monkeypatch.setattr(p, "_progress", lambda _pg: False)
+    monkeypatch.setattr(p, "_overlay_state", lambda _pg: None)
+    monkeypatch.setattr(p, "_download", lambda pg, h, req, before, out: saved.append(req.count) or
+                        [tmp_path / f"{i}.jpg" for i in range(req.count)])
+    page = SimpleNamespace(viewport_size=None, url="https://flow.google.com/project/x")
+    h = human.Human(page, sleep=sleep)
+    monkeypatch.setattr(h, "wander", lambda: None)
+    req = GenRequest(kind="image", prompt="x", count=count)
+    return p._await_agent(page, h, req, {"old"}, tmp_path, timeout_s), saved, clock[0]
+
+
+def test_agent_waits_until_every_image_is_there(tmp_path, monkeypatch):
+    out, saved, _ = _agent_wait(tmp_path, monkeypatch, [{"old"}, {"old", "a"}] * 3 + [{"old", "a", "b"}], 2)
+    assert saved == [2] and len(out.files) == 2
+
+
+def test_agent_keeps_what_was_drawn_when_it_stops_short(tmp_path, monkeypatch):
+    out, saved, waited = _agent_wait(tmp_path, monkeypatch, [{"old", "a"}], 3)
+    assert saved == [1] and len(out.files) == 1 and waited >= 90
+
+
+def test_agent_with_nothing_drawn_is_a_timeout_that_is_not_resubmitted(tmp_path, monkeypatch):
+    from gemflow.domain import Transient
+
+    monkeypatch.setattr(FlowWebProvider, "_debug_shot", staticmethod(lambda *a: None))
+    out, saved, _ = _agent_wait(tmp_path, monkeypatch, [{"old"}], 2, timeout_s=60)
+    assert isinstance(out, Transient) and not out.retryable and saved == []
+
+
+def test_composer_is_given_time_to_appear_on_a_heavy_project(monkeypatch):
+    from types import SimpleNamespace
+
+    p = prov()
+    counts = iter([0, 0, 0, 1])
+    monkeypatch.setattr(p, "_composer", lambda _pg: SimpleNamespace(count=lambda: next(counts, 1)))
+    assert p._composer_appears(None, SimpleNamespace(sleep=lambda s: None)) is True

@@ -9,6 +9,7 @@ file(s) -> keep the response text (lyrics etc.).
 
 from __future__ import annotations
 
+import hashlib
 import re
 import time
 from datetime import datetime
@@ -100,7 +101,7 @@ class GeminiWebProvider:
 
         ag = config()["agent"]
         out_dir.mkdir(parents=True, exist_ok=True)
-        with sync_playwright() as pw, browser.watchdog(account, hard_limit_s(req.kind)):
+        with sync_playwright() as pw, browser.watchdog(account, hard_limit_s(req.kind, req.count)):
             ctx = browser.launch(pw, account, headless=self.headless)
             try:
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
@@ -117,6 +118,8 @@ class GeminiWebProvider:
                 for ref in req.refs:
                     self._agent_upload(page, ag, Path(ref))
                 before = _AgentCounts.read(page, ag)
+                if req.kind == "image":
+                    before.seen = frozenset(_image_srcs(page.locator(ag["image"]), range(before.images)))
                 editor.click()
                 time.sleep(browser.jitter(400))
                 editor.fill(_agent_prompt(req))
@@ -124,7 +127,7 @@ class GeminiWebProvider:
                 if not self._agent_submit(page, ag, editor):
                     return UiDrift("에이전트 입력창에서 메시지가 전송되지 않음 (전송 버튼/Enter 모두 실패)")
                 browser.mark_submit(account)
-                return self._agent_await(page, req, ag, before, out_dir, config()["timeouts_s"][req.kind])
+                return self._agent_await(page, req, ag, before, out_dir, wait_limit_s(req.kind, req.count))
             finally:
                 ctx.close()
 
@@ -180,20 +183,22 @@ class GeminiWebProvider:
     def _agent_await(self, page, req: GenRequest, ag: dict, before: "_AgentCounts", out_dir: Path,
                      timeout_s: int) -> Outcome:
         deadline = time.monotonic() + timeout_s
+        last_drawn = 0
         last_text, last_change = "", time.monotonic()
         while time.monotonic() < deadline:
             time.sleep(4)
             if "accounts.google.com" in page.url:
                 return AuthRequired("세션 만료")
             now = _AgentCounts.read(page, ag)
-            if now.ready(req.kind, before):
+            if now.ready(req.kind, before, req.count):
                 time.sleep(browser.jitter(2500))  # let a multi-image answer finish rendering
-                now = _AgentCounts.read(page, ag)
-                files = self._agent_download(page, req, ag, before, now, out_dir)
-                if not files:
-                    return UiDrift("에이전트 결과 카드는 있으나 파일을 받지 못함")
-                return Success(files=files, text=_agent_text(page, ag, before),
-                               meta={"model": f"gemini-agent:{req.kind}"})
+                return self._agent_collect(page, req, ag, before, _AgentCounts.read(page, ag), out_dir)
+            # an agent that stops short of the requested count: keep what it drew once nothing moves any more
+            drawn = now.images - before.images if req.kind == "image" else 0
+            if drawn != last_drawn:
+                last_drawn, last_change = drawn, time.monotonic()
+            elif drawn > 0 and time.monotonic() - last_change > ag["settle_s"]:
+                return self._agent_collect(page, req, ag, before, now, out_dir)
             text = _agent_new_text(page, ag, before)
             if text != last_text:
                 last_text, last_change = text, time.monotonic()
@@ -207,22 +212,64 @@ class GeminiWebProvider:
                 return st
         return timeout_outcome(timeout_s)
 
+    def _agent_collect(self, page, req: GenRequest, ag: dict, before: "_AgentCounts", now: "_AgentCounts",
+                       out_dir: Path) -> Outcome:
+        text = _agent_text(page, ag, before)  # read first: saving images reloads the thread
+        files = self._agent_download(page, req, ag, before, now, out_dir)
+        if not files:
+            return UiDrift("에이전트 결과 카드는 있으나 파일을 받지 못함")
+        return Success(files=files, text=text, meta={"model": f"gemini-agent:{req.kind}"})
+
+    def _reload_thread(self, page, images, drawn: int, seen: frozenset, timeout_s: float = 60) -> int:
+        """Reload and wait until the last ``drawn`` pictures are ones that were not there before the request.
+
+        In the session that drew them, pictures open an inline sketch viewer; after a reload they open the viewer
+        with the per-picture download menu. A reloaded thread only holds its latest turns, so it can show fewer
+        pictures than before: new ones are told apart by address, never by the total."""
+        page.reload(wait_until="domcontentloaded", timeout=60_000)
+        end, previous = time.monotonic() + timeout_s, -1
+        while time.monotonic() < end:
+            time.sleep(browser.jitter(2500))  # a long thread renders in steps
+            total = images.count()
+            if total == previous and total >= drawn:
+                srcs = _image_srcs(images, range(total - drawn, total))
+                if all(srcs) and not seen.intersection(srcs):
+                    return total
+            previous = total
+        raise RuntimeError(f"새로고침한 에이전트 스레드에서 새 이미지 {drawn}장을 확인하지 못함")
+
     def _agent_download(self, page, req: GenRequest, ag: dict, before: "_AgentCounts", now: "_AgentCounts",
                         out_dir: Path) -> list[Path]:
         files: list[Path] = []
         if req.kind == "image":
+            # The card's own "옵션 더보기" menu downloads the first picture whichever card it sits on, so each
+            # picture is opened in the viewer and saved from there.
             images = page.locator(ag["image"])
-            for i in range(before.images, images.count()):
-                box = images.nth(i)
-                box.scroll_into_view_if_needed()
-                box.hover()
+            viewer = page.locator(ag["viewer"])
+            drawn = now.images - before.images
+            total = self._reload_thread(page, images, drawn, before.seen)
+            for k in range(drawn):
+                for attempt in (1, 2, 3):
+                    box = images.nth(total - drawn + k)
+                    box.scroll_into_view_if_needed()
+                    box.click()
+                    try:
+                        viewer.locator(ag["viewer_more"]).first.wait_for(state="visible", timeout=20_000)
+                        break
+                    except Exception:  # the viewer sometimes does not open: start again from a fresh thread
+                        if attempt == 3:
+                            raise
+                        total = self._reload_thread(page, images, drawn, before.seen)
                 time.sleep(browser.jitter(700))
-                more = box.locator("xpath=..").locator(ag["image_more"]).first
                 with page.expect_download(timeout=180_000) as di:
-                    more.click()
-                    page.get_by_role("menuitem", name=ag["image_download_item"]).first.click()
+                    viewer.locator(ag["viewer_more"]).first.click()
+                    page.get_by_role("menuitem", name=ag["image_download_item"]).locator("visible=true").first.click()
                 files.append(self._save(di.value, req.kind, out_dir, len(files)))
+                time.sleep(browser.jitter(700))
+                viewer.locator(ag["viewer_close"]).first.click()
                 time.sleep(browser.jitter(1200))
+            if len({hashlib.sha256(f.read_bytes()).digest() for f in files}) < len(files):
+                raise RuntimeError("서로 다른 결과에서 같은 이미지가 저장됨 (Gemini 다운로드 UI 변경?)")
             return files
         label = ag["video_download"] if req.kind == "video" else ag["music_download"]
         card = page.locator(ag["card"]).filter(has=page.get_by_role("button", name=label)).last
@@ -421,9 +468,14 @@ class GeminiWebProvider:
         return files
 
 
-def hard_limit_s(kind: str) -> int:
+def wait_limit_s(kind: str, count: int = 1) -> int:
+    """How long to wait for results. Images are drawn one after another, so a batch above four gets extra time."""
+    return int(config()["timeouts_s"][kind]) + (60 * max(0, count - 4) if kind == "image" else 0)
+
+
+def hard_limit_s(kind: str, count: int = 1) -> int:
     """Absolute cap for one generation: the kind's own wait plus time for setup and download."""
-    return int(config()["timeouts_s"][kind]) + 300
+    return wait_limit_s(kind, count) + 300
 
 
 def _now() -> datetime:
@@ -477,8 +529,10 @@ def _generating(text: str) -> bool:
 class _AgentCounts:
     """How many turns / media cards the agent thread had at a moment (the thread only ever grows)."""
 
-    def __init__(self, turns: int, cards: int, images: int, videos: int, tracks: int) -> None:
+    def __init__(self, turns: int, cards: int, images: int, videos: int, tracks: int,
+                 seen: frozenset = frozenset()) -> None:
         self.turns, self.cards, self.images, self.videos, self.tracks = turns, cards, images, videos, tracks
+        self.seen = seen  # image addresses on the page at that moment (only recorded before a request)
 
     @classmethod
     def read(cls, page, ag: dict) -> "_AgentCounts":
@@ -487,12 +541,16 @@ class _AgentCounts:
                    page.get_by_role("button", name=ag["video_download"]).count(),
                    page.get_by_role("button", name=ag["music_download"]).count())
 
-    def ready(self, kind: str, before: "_AgentCounts") -> bool:
+    def ready(self, kind: str, before: "_AgentCounts", count: int = 1) -> bool:
         if kind == "image":
-            return self.images > before.images
+            return self.images >= before.images + count
         if kind == "video":
             return self.videos > before.videos
         return self.tracks > before.tracks
+
+
+def _image_srcs(images, indexes) -> list[str]:
+    return [images.nth(i).locator("img").first.get_attribute("src") or "" for i in indexes]
 
 
 def _agent_prompt(req: GenRequest) -> str:
@@ -500,7 +558,7 @@ def _agent_prompt(req: GenRequest) -> str:
     if req.kind == "image" and req.aspect:
         extra.append(f"화면 비율 {req.aspect}")
     if req.kind == "image" and req.count > 1:
-        extra.append(f"{req.count}장")
+        extra.append(f"{req.count}장을 각각 별도의 이미지로 생성, 장면이 번호로 나뉘어 있으면 장면마다 1장")
     if req.kind == "video":
         if req.duration:
             extra.append(f"{req.duration}초 길이")

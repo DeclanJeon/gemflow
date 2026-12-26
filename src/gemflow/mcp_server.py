@@ -127,7 +127,7 @@ async def gemflow_music_video(target: str, instruction: str, account: str | None
     return _run_music_op("music_video", target, instruction=instruction, account=account, execute=execute, out_dir=out_dir)
 
 
-@server.tool(description="이미지 생성 (gemini.google.com 에이전트 우선 → 필요 시 flow.google.com 보조 → 소진 시 승인 후 Nano Banana API). refs는 로컬 파일 경로(복사·붙여넣기로 첨부). project 지정 시 해당 Flow 프로젝트로 격리. " + APPROVAL_RULE)
+@server.tool(description="이미지 생성 (count 1~8. gemini.google.com 에이전트 우선 → 필요 시 flow.google.com 보조(여러 장은 Gemini 전용) → 소진 시 승인 후 Nano Banana API). refs는 로컬 파일 경로(복사·붙여넣기로 첨부). project 지정 시 해당 Flow 프로젝트로 격리. " + APPROVAL_RULE)
 async def gemflow_image(prompt: str, refs: list[str] | None = None, aspect: str | None = None, count: int = 1,
                         pro: bool = False, model: str | None = None,
                         thinking: Literal["low", "medium", "high"] | None = None,
@@ -137,7 +137,7 @@ async def gemflow_image(prompt: str, refs: list[str] | None = None, aspect: str 
                                     count=count, pro=pro, model=model, thinking=thinking, project=project), via, account)
 
 
-@server.tool(description="영상 생성 (flow.google.com 우선 → 막히면 gemini.google.com 에이전트 → 소진 시 승인 후 Omni API). project 지정 시 해당 Flow 프로젝트로 격리. " + APPROVAL_RULE)
+@server.tool(description="영상 생성 (flow.google.com 전용: Gemini 에이전트·API로 넘어가지 않음). project 지정 시 해당 Flow 프로젝트로 격리. " + APPROVAL_RULE)
 async def gemflow_video(prompt: str, initial_frame: str | None = None, end_frame: str | None = None,
                         refs: list[str] | None = None, aspect: str | None = None, duration: int | None = None,
                         project: str | None = None, via: Via = None, account: str | None = None) -> str:
